@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get your stamp card</title><link rel="stylesheet" href="/style.css"></head><body><main>
+<img class="hero" src="/hero.png" alt="Scissors cutting hair">
+<h1 id="title">Stamp card</h1><p id="reward"></p>
+<form id="f"><label for="name">Your first name</label><input id="name" required maxlength="30" autocomplete="given-name">
+<p>We store your name and your stamp count, nothing else.</p><button>Get my card</button></form>
+<script type="module">
+import { $, say, api } from '/app.js';
+const slug = new URLSearchParams(location.search).get('shop');
+const key = `card:${slug}`;
+let saved; try { saved = localStorage.getItem(key); } catch {}
+if (saved) location.replace(`/card.html#${saved}`);
+api('shop', { slug }).then(({ shop }) => {
+  $('title').textContent = shop.name;
+  $('reward').textContent = `${shop.goal} stamps = ${shop.reward}`;
+}).catch(e => say(e.message));
+$('f').onsubmit = async e => {
+  e.preventDefault(); e.submitter.disabled = true;
+  try {
+    const { token } = await api('join', { slug, name: $('name').value });
+    try { localStorage.setItem(key, token); } catch {}
+    location.href = `/card.html#${token}`;
+  } catch (err) { say(err.message); e.submitter.disabled = false; }
+};
+</script>
+<p id="msg" role="status"></p></main></body></html>
