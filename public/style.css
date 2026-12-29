@@ -1,4 +1,6 @@
 *{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;background:#111;color:#f4f4f4;margin:0;padding:20px}
+nav{display:flex;justify-content:flex-end}nav a{border:1px solid #555;border-radius:8px;padding:4px 12px;font-size:.85rem;text-decoration:none}
+ul{list-style:none;padding:0}li{border:1px solid #333;border-radius:10px;padding:10px 12px;margin:8px 0}li small{display:block;color:#aaa}
 main{max-width:420px;margin:auto}h1{font-size:1.5rem}label{display:block;margin:12px 0 4px}
 input,button,.btn{width:100%;padding:12px;border-radius:10px;border:1px solid #555;font:inherit;background:#1d1d1d;color:#fff}
 button,.btn{background:#f4f4f4;color:#111;font-weight:600;margin-top:16px;cursor:pointer;display:block;text-align:center;text-decoration:none}

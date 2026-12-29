@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin: add a shop</title><link rel="stylesheet" href="/style.css"></head><body><main>
+<p><a href="/">← Staff login</a></p>
+<h1>Add a shop</h1>
+<form id="f">
+<label for="adminCode">Admin code (only you know this)</label><input id="adminCode" type="password" required>
+<label for="name">Shop name</label><input id="name" required maxlength="40">
+<label for="slug">Shop code (e.g. the-loft)</label><input id="slug" required pattern="[a-z0-9\-]{2,30}">
+<label for="reward">Reward</label><input id="reward" required maxlength="60" value="Free haircut">
+<label for="goal">Stamps needed</label><input id="goal" type="number" min="2" max="30" value="10" required>
+<label for="color">Card colour</label><input id="color" type="color" value="#111111">
+<label for="pin">Staff PIN (6 digits)</label><input id="pin" inputmode="numeric" pattern="\d{6}" required>
+<button>Create shop</button></form>
+<div id="done" hidden><h2>Shop created</h2><p>Print this QR code for the till:</p><div class="qr" id="qr"></div>
+<p><a id="join"></a></p><p><a href="/">Staff login</a></p></div>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="module">
+import { $, say, api } from '/app.js';
+$('f').onsubmit = async e => {
+  e.preventDefault(); say('Saving…');
+  try {
+    const data = Object.fromEntries(['adminCode','name','slug','reward','goal','color','pin'].map(k => [k, $(k).value]));
+    const { shop } = await api('createShop', data);
+    const url = `${location.origin}/join.html?shop=${shop.slug}`;
+    const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ scalable: true });
+    $('join').href = url; $('join').textContent = url; $('done').hidden = false; say('');
+  } catch (err) { say(err.message); }
+};
+</script>
+<p id="msg" role="status"></p></main></body></html>

@@ -1,6 +1,6 @@
 # Stamp card website
 
-Pages: `/` add a shop, `/join.html?shop=CODE` customer sign-up (the till QR), `/staff.html` scanner.
+Pages: `/` staff login (customer list and scanner), `/admin.html` add a shop, `/join.html?shop=CODE` customer sign-up (the till QR).
 
 ## 1. Database (Supabase, free plan)
 1. Create a project at supabase.com.

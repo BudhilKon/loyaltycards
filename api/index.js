@@ -77,6 +77,15 @@ const actions = {
     await db('PATCH', `shops?id=eq.${shop.id}`, { fails: 0, locked_until: new Date(0).toISOString() });
     return { session: makeSession(shop.id), shop: publicShop(shop) };
   },
+  async customers(b) {
+    const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
+    const shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
+    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=name,stamps,redeemed,last_stamp_at,created_at&order=created_at.desc&limit=1000`);
+    return { shop: publicShop(shop), customers: rows.map(c => ({
+      name: c.name, stamps: c.stamps, redeemed: c.redeemed, joined: c.created_at,
+      lastStamp: Date.parse(c.last_stamp_at) > 0 ? c.last_stamp_at : null
+    })) };
+  },
   async stamp(b) {
     const { shop, customer } = await staffCard(b);
     if (customer.stamps >= shop.goal) fail(409, 'Card is full. Redeem the reward first.');

@@ -3,7 +3,7 @@
 <img class="hero" src="/hero.png" alt="Scissors cutting hair">
 <h1 id="title">Stamp card</h1><p id="reward"></p>
 <form id="f"><label for="name">Your first name</label><input id="name" required maxlength="30" autocomplete="given-name">
-<p>We store your name and your stamp count, nothing else.</p><button>Get my card</button></form>
+<p>We store your name, stamps and visit dates. Shop staff can see them.</p><button>Get my card</button></form>
 <script type="module">
 import { $, say, api } from '/app.js';
 const slug = new URLSearchParams(location.search).get('shop');

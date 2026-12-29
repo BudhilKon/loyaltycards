@@ -7,7 +7,7 @@ const epoch = new Date(0).toISOString();
 const defaults = { shops: { fails: 0, locked_until: epoch }, customers: { stamps: 0, redeemed: 0, last_stamp_at: epoch } };
 globalThis.fetch = async (url, { method, body }) => {
   const u = new URL(url), name = u.pathname.split('/').pop();
-  const match = r => [...u.searchParams].every(([k, v]) => String(r[k]) === v.slice(3));
+  const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit'].includes(k)).every(([k, v]) => String(r[k]) === v.slice(3));
   let rows = tables[name].filter(match);
   if (method === 'POST') { const row = { id: crypto.randomUUID(), ...defaults[name], ...JSON.parse(body) }; tables[name].push(row); rows = [row]; }
   if (method === 'PATCH') rows.forEach(r => Object.assign(r, JSON.parse(body)));
@@ -36,6 +36,12 @@ tables.customers[0].last_stamp_at = epoch;
 assert.equal((await call('stamp', { session, token })).card.stamps, 2);
 assert.equal((await call('redeem', { session, token })).card.stamps, 0);
 assert.equal((await call('card', { token })).card.redeemed, 1);
+const list = await call('customers', { session });
+assert.equal(list.customers.length, 1);
+assert.equal(list.customers[0].name, 'Alex');
+assert.ok(!JSON.stringify(list).includes(token));
+assert.equal((await call('customers', { session: other.session })).customers.length, 0);
+assert.equal((await call('customers', { session: 'bad' })).status, 401);
 for (let i = 0; i < 5; i++) await call('login', { slug: 'the-loft', pin: '000000' });
 assert.equal((await call('login', { slug: 'the-loft', pin: '123456' })).status, 429);
 console.log('All checks passed');
