@@ -1,0 +1,25 @@
+create table shops (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  name text not null,
+  reward text not null,
+  goal int not null check (goal between 2 and 30),
+  color text not null default '#111111',
+  pin_hash text not null,
+  fails int not null default 0,
+  locked_until timestamptz not null default '1970-01-01',
+  created_at timestamptz not null default now()
+);
+create table customers (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references shops(id) on delete cascade,
+  token text unique not null,
+  name text not null,
+  stamps int not null default 0,
+  redeemed int not null default 0,
+  last_stamp_at timestamptz not null default '1970-01-01',
+  created_at timestamptz not null default now()
+);
+-- No public access: only the server (service key) can read or write.
+alter table shops enable row level security;
+alter table customers enable row level security;
