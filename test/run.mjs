@@ -1,7 +1,7 @@
 // Runs the API against an in-memory stand-in for the database: node test/run.mjs
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-Object.assign(process.env, { SUPABASE_URL: 'http://db', SUPABASE_SERVICE_KEY: 'k', SESSION_SECRET: 's'.repeat(32), ADMIN_CODE: 'admin' });
+Object.assign(process.env, { SUPABASE_URL: 'http://db/rest/v1/', SUPABASE_SERVICE_KEY: 'k', SESSION_SECRET: 's'.repeat(32), ADMIN_CODE: 'admin' });
 const tables = { shops: [], customers: [] };
 const epoch = new Date(0).toISOString();
 const defaults = { shops: { fails: 0, locked_until: epoch }, customers: { stamps: 0, redeemed: 0, last_stamp_at: epoch } };
