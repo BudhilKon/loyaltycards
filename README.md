@@ -25,14 +25,7 @@ If you change variables later, redeploy.
 Open your site, add a shop, open the join link on one phone and `/` on another.
 Points can be awarded once per minute (to prevent accidental double-scans). Redeeming a reward deducts the shop's reward threshold and keeps any leftover points.
 
-## 4. Google Wallet (optional, add after step 3 works)
-1. Create an issuer account in the Google Pay & Wallet console; note the Issuer ID.
-2. In Google Cloud, enable the Google Wallet API, create a service account and a JSON key.
-3. In the Wallet console, add the service account email as a user with Developer access.
-4. Add GOOGLE_ISSUER_ID, GOOGLE_SA_EMAIL (`client_email`) and GOOGLE_PRIVATE_KEY (`private_key`) in Vercel, then redeploy.
-5. New accounts are in demo mode: add your own Google account as a test user. Request publishing access before real customers use it.
-
 ## Limits of this first version
-- No Apple Wallet. iPhone customers use the web card.
+- Customers use the web card (bookmark or add to home screen on iPhone and Android).
 - Sign-up has no bot protection.
 - Vercel's free plan is for non-commercial use only. Change plan or host before charging.

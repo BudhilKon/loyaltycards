@@ -24,8 +24,7 @@
 </div>
 
 <div class="qr" id="qr"></div>
-<a class="btn" id="wallet" hidden>Add to Google Wallet</a>
-<p class="muted" style="text-align:center">No Google Wallet? Bookmark this page or add it to your home screen.</p>
+<p class="muted" style="text-align:center">Bookmark this page or add it to your home screen for quick access.</p>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { $, say, api, isStamps, fmtPts, shopRewards, dots, isDarkColor, renderRewardsTierList } from '/app.js';
@@ -33,7 +32,7 @@ const token = location.hash.slice(1);
 const q = qrcode(0, 'M'); q.addData(token); q.make(); $('qr').innerHTML = q.createSvgTag({ scalable: true });
 async function load() {
   try {
-    const { shop, card, walletUrl } = await api('card', { token });
+    const { shop, card } = await api('card', { token });
     $('title').textContent = shop.name;
     $('sub').textContent = `${card.name} · Rewards redeemed: ${card.redeemed}`;
     if (shop.logoUrl) {
@@ -75,7 +74,6 @@ async function load() {
       renderRewardsTierList($('rewardsList'), shop, card.points);
       $('rewardsPanel').hidden = false;
     }
-    if (walletUrl) { $('wallet').href = walletUrl; $('wallet').hidden = false; }
     say('');
   } catch (e) { say(e.message); }
 }

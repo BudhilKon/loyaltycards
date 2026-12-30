@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from '../lib/db.js';
 import { same, hashPin, checkPin, makeSession, readSession, makeAdminSession, readAdminSession } from '../lib/auth.js';
-import { walletReady, saveUrl, updatePass } from '../lib/wallet.js';
 import { logoPublicUrl, uploadLogo, deleteLogo } from '../lib/storage.js';
 
 const STAMP_COOLDOWN_MIN = 10;
@@ -122,10 +121,7 @@ async function change(customer, patch) {
 }
 
 async function result(shop, customer, extra = {}) {
-  let warning;
-  try { await updatePass(shop, customer); }
-  catch (e) { console.error(e.message); warning = 'Saved, but Google Wallet did not update.'; }
-  return { shop: publicShop(shop), card: publicCard(customer), warning, ...extra };
+  return { shop: publicShop(shop), card: publicCard(customer), ...extra };
 }
 
 const actions = {
@@ -216,10 +212,10 @@ const actions = {
     });
     return { token };
   },
-  async card(b, origin) {
+  async card(b) {
     const customer = await one(`customers?token=eq.${tokenOk(b.token)}`) ?? fail(404, 'Card not found.');
     const shop = await one(`shops?id=eq.${customer.shop_id}`);
-    return { shop: publicShop(shop), card: publicCard(customer), walletUrl: walletReady() ? saveUrl(shop, customer, origin) : null };
+    return { shop: publicShop(shop), card: publicCard(customer) };
   },
   async login(b) {
     const shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(403, 'Wrong shop code or PIN.');
@@ -344,7 +340,7 @@ export default async function handler(req, res) {
     const body = req.body ?? {};
     if (!Object.hasOwn(actions, body.action)) fail(400, 'Unknown action.');
     if (!process.env.SUPABASE_URL || !process.env.SESSION_SECRET || !process.env.ADMIN_CODE) fail(500, 'Server settings are missing.');
-    res.status(200).json(await actions[body.action](body, `https://${req.headers.host}`));
+    res.status(200).json(await actions[body.action](body));
   } catch (e) {
     if (!e.status) console.error(e.message);
     res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Something went wrong. Try again.' });
