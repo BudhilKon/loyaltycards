@@ -3,7 +3,8 @@ import { db } from '../lib/db.js';
 import { same, hashPin, checkPin, makeSession, readSession, makeAdminSession, readAdminSession } from '../lib/auth.js';
 import { walletReady, saveUrl, updatePass } from '../lib/wallet.js';
 
-const COOLDOWN_MIN = 10;
+const COOLDOWN_MIN = 1;
+const MAX_POINTS_PER_AWARD = 10000;
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const text = (v, max, label) => {
   const s = String(v ?? '').trim();
@@ -22,10 +23,10 @@ const phoneOk = v => {
   return s;
 };
 const publicShop = s => ({ slug: s.slug, name: s.name, reward: s.reward, goal: s.goal, color: s.color });
-const publicCard = c => ({ name: c.name, stamps: c.stamps, redeemed: c.redeemed });
+const publicCard = c => ({ name: c.name, points: c.points, redeemed: c.redeemed });
 const formatCustomer = c => ({
-  name: c.name, phone: c.phone ?? null, stamps: c.stamps, redeemed: c.redeemed, joined: c.created_at,
-  lastStamp: Date.parse(c.last_stamp_at) > 0 ? c.last_stamp_at : null
+  name: c.name, phone: c.phone ?? null, points: c.points, redeemed: c.redeemed, joined: c.created_at,
+  lastPoints: Date.parse(c.last_points_at) > 0 ? c.last_points_at : null
 });
 const one = async path => (await db('GET', path))[0];
 
@@ -55,7 +56,7 @@ async function staffCard(body) {
 
 // Updates only if the row is unchanged since we read it, so two scans cannot both count.
 async function change(customer, patch) {
-  const [row] = await db('PATCH', `customers?id=eq.${customer.id}&stamps=eq.${customer.stamps}&redeemed=eq.${customer.redeemed}`, patch);
+  const [row] = await db('PATCH', `customers?id=eq.${customer.id}&points=eq.${customer.points}&redeemed=eq.${customer.redeemed}`, patch);
   return row ?? fail(409, 'The card just changed. Scan again.');
 }
 
@@ -74,12 +75,12 @@ const actions = {
   async adminShops(b) {
     requireAdmin(b);
     const shops = await db('GET', 'shops?select=id,slug,name,reward,goal,color,created_at&order=created_at.desc&limit=1000');
-    const customers = await db('GET', 'customers?select=shop_id,stamps,redeemed&limit=10000');
+    const customers = await db('GET', 'customers?select=shop_id,points,redeemed&limit=10000');
     const stats = new Map();
     for (const c of customers) {
-      const cur = stats.get(c.shop_id) ?? { customerCount: 0, totalStamps: 0, totalRedeemed: 0 };
+      const cur = stats.get(c.shop_id) ?? { customerCount: 0, totalPoints: 0, totalRedeemed: 0 };
       cur.customerCount += 1;
-      cur.totalStamps += c.stamps;
+      cur.totalPoints += c.points;
       cur.totalRedeemed += c.redeemed;
       stats.set(c.shop_id, cur);
     }
@@ -87,14 +88,14 @@ const actions = {
       shops: shops.map(s => ({
         ...publicShop(s),
         created: s.created_at,
-        ...(stats.get(s.id) ?? { customerCount: 0, totalStamps: 0, totalRedeemed: 0 })
+        ...(stats.get(s.id) ?? { customerCount: 0, totalPoints: 0, totalRedeemed: 0 })
       }))
     };
   },
   async adminCustomers(b) {
     requireAdmin(b);
     const shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
-    const rows = await db('GET', `customers?shop_id=eq.${shop.id}&select=id,name,phone,stamps,redeemed,last_stamp_at,created_at&order=created_at.desc&limit=1000`);
+    const rows = await db('GET', `customers?shop_id=eq.${shop.id}&select=id,name,phone,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
     return { shop: publicShop(shop), customers: rows.map(c => ({ id: c.id, ...formatCustomer(c) })) };
   },
   async deleteCustomer(b) {
@@ -115,7 +116,7 @@ const actions = {
     requireAdmin(b);
     const pin = /^\d{6}$/.test(b.pin) ? b.pin : fail(400, 'The staff PIN must be 6 digits.');
     const goal = Number(b.goal);
-    if (!Number.isInteger(goal) || goal < 2 || goal > 30) fail(400, 'Stamps needed: 2 to 30.');
+    if (!Number.isInteger(goal) || goal < 1 || goal > 100000) fail(400, 'Points needed: 1 to 100,000.');
     try {
       const [shop] = await db('POST', 'shops', {
         slug: slugOk(b.slug), name: text(b.name, 40, 'shop name'), reward: text(b.reward, 60, 'reward'), goal,
@@ -158,28 +159,33 @@ const actions = {
   async customers(b) {
     const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
     const shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
-    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=name,phone,stamps,redeemed,last_stamp_at,created_at&order=created_at.desc&limit=1000`);
+    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=name,phone,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
     return { shop: publicShop(shop), customers: rows.map(formatCustomer) };
   },
   async lookup(b) {
     const { shop, customer } = await staffCard(b);
-    const waitMs = COOLDOWN_MIN * 60e3 - (Date.now() - new Date(customer.last_stamp_at));
+    const waitMs = COOLDOWN_MIN * 60e3 - (Date.now() - new Date(customer.last_points_at));
     return {
       shop: publicShop(shop),
       card: publicCard(customer),
       cooldownMinutes: waitMs > 0 ? Math.ceil(waitMs / 60e3) : 0
     };
   },
-  async stamp(b) {
+  async addPoints(b) {
     const { shop, customer } = await staffCard(b);
-    if (customer.stamps >= shop.goal) fail(409, 'Card is full. Redeem the reward first.');
-    if (Date.now() - new Date(customer.last_stamp_at) < COOLDOWN_MIN * 60e3) fail(429, `Already stamped. Wait ${COOLDOWN_MIN} minutes.`);
-    return result(shop, await change(customer, { stamps: customer.stamps + 1, last_stamp_at: new Date().toISOString() }));
+    const amount = Number(b.amount);
+    if (!Number.isInteger(amount) || amount < 1 || amount > MAX_POINTS_PER_AWARD) {
+      fail(400, `Enter points to add (1 to ${MAX_POINTS_PER_AWARD.toLocaleString()}).`);
+    }
+    if (Date.now() - new Date(customer.last_points_at) < COOLDOWN_MIN * 60e3) {
+      fail(429, `Points were just added. Wait ${COOLDOWN_MIN} minute.`);
+    }
+    return result(shop, await change(customer, { points: customer.points + amount, last_points_at: new Date().toISOString() }));
   },
   async redeem(b) {
     const { shop, customer } = await staffCard(b);
-    if (customer.stamps < shop.goal) fail(409, `Not full yet: ${customer.stamps}/${shop.goal}.`);
-    return result(shop, await change(customer, { stamps: 0, redeemed: customer.redeemed + 1 }));
+    if (customer.points < shop.goal) fail(409, `Not enough points yet: ${customer.points}/${shop.goal} pts.`);
+    return result(shop, await change(customer, { points: customer.points - shop.goal, redeemed: customer.redeemed + 1 }));
   }
 };
 

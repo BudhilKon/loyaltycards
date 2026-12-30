@@ -3,7 +3,7 @@ create table shops (
   slug text unique not null,
   name text not null,
   reward text not null,
-  goal int not null check (goal between 2 and 30),
+  goal int not null check (goal between 1 and 100000),
   color text not null default '#111111',
   pin_hash text not null,
   fails int not null default 0,
@@ -16,9 +16,9 @@ create table customers (
   token text unique not null,
   name text not null,
   phone text,
-  stamps int not null default 0,
+  points int not null default 0 check (points >= 0),
   redeemed int not null default 0,
-  last_stamp_at timestamptz not null default '1970-01-01',
+  last_points_at timestamptz not null default '1970-01-01',
   created_at timestamptz not null default now()
 );
 -- No public access: only the server (service key) can read or write.

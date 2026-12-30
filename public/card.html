@@ -1,20 +1,38 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Your stamp card</title><link rel="stylesheet" href="/style.css"></head><body><main>
+<title>Your points card</title><link rel="stylesheet" href="/style.css"></head><body><main>
 <img class="hero" src="/hero.png" alt="">
-<h1 id="title">Loading…</h1><p id="sub"></p><div class="dots" id="dots"></div><div class="qr" id="qr"></div>
+<h1 id="title">Loading…</h1>
+<p id="sub" class="muted"></p>
+<div class="points-box" id="pointsBox" hidden>
+  <div class="points-big" id="balance">0 pts</div>
+  <div class="points-sub" id="goalText"></div>
+  <div class="progress" style="height:10px"><div id="barFill" style="width:0%"></div></div>
+  <p id="statusText" class="muted" style="margin:10px 0 0"></p>
+</div>
+<div class="qr" id="qr"></div>
 <a class="btn" id="wallet" hidden>Add to Google Wallet</a>
-<p>No Google Wallet? Bookmark this page or add it to your home screen.</p>
+<p class="muted" style="text-align:center">No Google Wallet? Bookmark this page or add it to your home screen.</p>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { $, say, api, dots } from '/app.js';
+import { $, say, api, fmtPts, isDarkColor } from '/app.js';
 const token = location.hash.slice(1);
 const q = qrcode(0, 'M'); q.addData(token); q.make(); $('qr').innerHTML = q.createSvgTag({ scalable: true });
 async function load() {
   try {
     const { shop, card, walletUrl } = await api('card', { token });
+    const rewards = Math.floor(card.points / shop.goal);
+    const full = rewards >= 1;
+    const leftOver = card.points - shop.goal;
     $('title').textContent = shop.name;
-    $('sub').textContent = `${card.name}: ${card.stamps}/${shop.goal} stamps. Reward: ${shop.reward}`;
-    dots($('dots'), card.stamps, shop.goal);
+    $('sub').textContent = `${card.name} · Rewards redeemed: ${card.redeemed}`;
+    $('balance').textContent = fmtPts(card.points);
+    $('goalText').textContent = `${shop.goal.toLocaleString()} pts = ${shop.reward}`;
+    $('barFill').style.width = `${Math.min(100, Math.round((card.points / shop.goal) * 100))}%`;
+    $('barFill').style.background = full ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
+    $('statusText').textContent = full
+      ? `${rewards > 1 ? `${rewards} rewards ready` : 'Reward ready'}! Redeem for ${shop.reward} (${fmtPts(leftOver)} kept).`
+      : `${(shop.goal - card.points).toLocaleString()} more pts until ${shop.reward}.`;
+    $('pointsBox').hidden = false;
     if (walletUrl) { $('wallet').href = walletUrl; $('wallet').hidden = false; }
     say('');
   } catch (e) { say(e.message); }

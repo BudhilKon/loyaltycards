@@ -1,14 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Get your stamp card</title><link rel="stylesheet" href="/style.css"></head><body><main>
+<title>Get your points card</title><link rel="stylesheet" href="/style.css"></head><body><main>
 <img class="hero" src="/hero.png" alt="Scissors cutting hair">
-<h1 id="title">Stamp card</h1><p id="reward"></p>
+<h1 id="title">Points card</h1><p id="reward"></p>
 <form id="f"><label for="name">Your Full Name</label><input id="name" required maxlength="60" autocomplete="name">
 <label for="phone">Your Phone number</label>
 <div class="phone-row">
   <select id="countryCode" aria-label="Country calling code"></select>
   <input id="phone" type="tel" required maxlength="20" autocomplete="tel-national" placeholder="Phone number">
 </div>
-<p>We store your name, phone number, stamps and visit dates. Shop staff can see them.</p><button>Get my card</button></form>
+<p>We store your name, phone number, points and visit dates. Shop staff can see them.</p><button>Get my card</button></form>
 <script type="module">
 import { $, say, api } from '/app.js';
 import { COUNTRY_CODES } from '/countries.js';
@@ -30,7 +30,7 @@ let saved; try { saved = localStorage.getItem(key); } catch {}
 if (saved) location.replace(`/card.html#${saved}`);
 api('shop', { slug }).then(({ shop }) => {
   $('title').textContent = shop.name;
-  $('reward').textContent = `${shop.goal} stamps = ${shop.reward}`;
+  $('reward').textContent = `${shop.goal.toLocaleString()} pts = ${shop.reward}`;
 }).catch(e => say(e.message));
 $('f').onsubmit = async e => {
   e.preventDefault(); e.submitter.disabled = true;

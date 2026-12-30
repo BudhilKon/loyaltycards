@@ -7,7 +7,7 @@
   <h1 id="title">Staff login</h1>
   <form id="login">
     <label for="slug">Shop code</label>
-    <input id="slug" required autocapitalize="none" placeholder="e.g. the-loft">
+    <input id="slug" required autocapitalize="none" placeholder="e.g. demo-shop">
     <label for="pin">PIN</label>
     <input id="pin" type="password" inputmode="numeric" required autocomplete="current-password">
     <button type="submit">Log in</button>
@@ -30,13 +30,13 @@
   <div class="stats-grid" aria-label="Shop summary">
     <div class="stat-card"><strong id="statCustomers">0</strong><span>Customers</span></div>
     <div class="stat-card" id="statReadyCard"><strong id="statReady">0</strong><span>Rewards ready</span></div>
-    <div class="stat-card"><strong id="statStamps">0</strong><span>Active stamps</span></div>
+    <div class="stat-card"><strong id="statPoints">0</strong><span>Active points</span></div>
     <div class="stat-card"><strong id="statRedeemed">0</strong><span>Redeemed</span></div>
   </div>
 
-  <div class="panel" id="chartPanel" aria-label="Stamp progress chart">
+  <div class="panel" id="chartPanel" aria-label="Points progress chart">
     <div class="row-between">
-      <h2 style="margin:0">Stamp progress breakdown</h2>
+      <h2 style="margin:0">Points progress breakdown</h2>
       <span class="muted" id="chartAvg" style="margin:0"></span>
     </div>
     <div id="chartBody"></div>
@@ -56,9 +56,17 @@
         <span id="foundBadge" class="pill-ready" hidden>Reward ready</span>
       </div>
       <p id="foundStatus" class="muted"></p>
-      <div class="dots" id="dots"></div>
-      <div class="row" style="margin:8px 0 0">
-        <button type="button" id="stamp" class="btn-sm">Add stamp</button>
+      <div class="progress" style="height:10px;margin:10px 0"><div id="foundBar" style="width:0%"></div></div>
+      <label for="awardAmount" style="margin:8px 0 4px;font-size:.86rem;color:#aaa">Points to add</label>
+      <div class="presets" aria-label="Quick point amounts">
+        <button type="button" data-pts="10">+10</button>
+        <button type="button" data-pts="25">+25</button>
+        <button type="button" data-pts="50">+50</button>
+        <button type="button" data-pts="100">+100</button>
+      </div>
+      <div class="award-row">
+        <input id="awardAmount" type="number" min="1" max="10000" value="10" aria-label="Points to add">
+        <button type="button" id="addPoints" class="btn-sm">Add points</button>
         <button type="button" id="redeem" class="btn-sm btn-secondary">Redeem reward</button>
         <button type="button" id="clearFound" class="btn-sm btn-secondary">Close</button>
       </div>
@@ -86,7 +94,7 @@
     <button type="button" id="filterAll" class="active">All</button>
     <button type="button" id="filterReady">Reward ready</button>
     <button type="button" id="filterAlmost">Almost ready</button>
-    <button type="button" id="filterToday">Stamped today</button>
+    <button type="button" id="filterToday">Earned today</button>
   </div>
   <input id="search" type="search" placeholder="Search by name or phone" aria-label="Search by name or phone">
   <div class="sort-bar">
@@ -94,11 +102,11 @@
       <option value="newest">Sort: Newest joined</option>
       <option value="oldest">Sort: Oldest joined</option>
       <option value="closest">Sort: Closest to reward</option>
-      <option value="stamps_desc">Sort: Most stamps</option>
-      <option value="stamps_asc">Sort: Fewest stamps</option>
+      <option value="points_desc">Sort: Most points</option>
+      <option value="points_asc">Sort: Fewest points</option>
       <option value="redeemed_desc">Sort: Most redeemed</option>
-      <option value="stamped_desc">Sort: Recently stamped</option>
-      <option value="stamped_asc">Sort: Least recently stamped</option>
+      <option value="earned_desc">Sort: Recently earned</option>
+      <option value="earned_asc">Sort: Least recently earned</option>
       <option value="name_asc">Sort: Name (A–Z)</option>
       <option value="name_desc">Sort: Name (Z–A)</option>
     </select>
@@ -112,9 +120,9 @@
         <select id="fProgress">
           <option value="any">Any progress</option>
           <option value="ready">Reward ready</option>
-          <option value="almost">Almost ready (1–2 left)</option>
+          <option value="almost">Almost ready (75%+)</option>
           <option value="building">In progress</option>
-          <option value="empty">Empty card (0 stamps)</option>
+          <option value="empty">No points (0 pts)</option>
         </select>
       </div>
       <div>
@@ -126,14 +134,14 @@
         </select>
       </div>
       <div>
-        <label for="fLastStamp">Last stamp</label>
-        <select id="fLastStamp">
+        <label for="fLastPoints">Last earned</label>
+        <select id="fLastPoints">
           <option value="any">Any time</option>
           <option value="today">Today</option>
           <option value="7d">Last 7 days</option>
           <option value="30d">Last 30 days</option>
           <option value="inactive">Inactive (30+ days or never)</option>
-          <option value="never">Never stamped</option>
+          <option value="never">Never earned</option>
         </select>
       </div>
       <div>
@@ -146,10 +154,10 @@
         </select>
       </div>
       <div class="filter-span">
-        <label for="fMinStamps">Stamps range</label>
+        <label for="fMinPoints">Points range</label>
         <div class="range-pair">
-          <input id="fMinStamps" type="number" min="0" placeholder="Min" aria-label="Minimum stamps">
-          <input id="fMaxStamps" type="number" min="0" placeholder="Max" aria-label="Maximum stamps">
+          <input id="fMinPoints" type="number" min="0" placeholder="Min" aria-label="Minimum points">
+          <input id="fMaxPoints" type="number" min="0" placeholder="Max" aria-label="Maximum points">
         </div>
       </div>
     </div>
@@ -165,7 +173,7 @@
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { $, say, api, dots, isToday, isAlmostReady, filterAndSortCustomers, renderProgressChart, buildCustomerCard } from '/app.js';
+import { $, say, api, fmtPts, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard } from '/app.js';
 
 let session = null, token = null, stream = null, shop = null, customers = [];
 
@@ -175,19 +183,19 @@ const filterState = () => ({
   sort: $('sort').value,
   progress: $('fProgress').value,
   redeemed: $('fRedeemed').value,
-  lastStamp: $('fLastStamp').value,
+  lastPoints: $('fLastPoints').value,
   joined: $('fJoined').value,
-  minStamps: $('fMinStamps').value,
-  maxStamps: $('fMaxStamps').value
+  minPoints: $('fMinPoints').value,
+  maxPoints: $('fMaxPoints').value
 });
 function activeFilterCount(opts) {
   let n = 0;
   if (opts.progress !== 'any') n++;
   if (opts.redeemed !== 'any') n++;
-  if (opts.lastStamp !== 'any') n++;
+  if (opts.lastPoints !== 'any') n++;
   if (opts.joined !== 'any') n++;
-  if (opts.minStamps !== '') n++;
-  if (opts.maxStamps !== '') n++;
+  if (opts.minPoints !== '') n++;
+  if (opts.maxPoints !== '') n++;
   return n;
 }
 function resetAllFilters() {
@@ -195,10 +203,10 @@ function resetAllFilters() {
   $('sort').value = 'newest';
   $('fProgress').value = 'any';
   $('fRedeemed').value = 'any';
-  $('fLastStamp').value = 'any';
+  $('fLastPoints').value = 'any';
   $('fJoined').value = 'any';
-  $('fMinStamps').value = '';
-  $('fMaxStamps').value = '';
+  $('fMinPoints').value = '';
+  $('fMaxPoints').value = '';
   show();
 }
 function renderChart(opts) {
@@ -224,15 +232,20 @@ function loggedOut() {
 }
 
 function renderCard(card, cooldownMinutes = 0) {
-  const full = card.stamps >= shop.goal;
-  $('who').textContent = `${card.name}: ${card.stamps}/${shop.goal}`;
+  const rewards = Math.floor(card.points / shop.goal);
+  const full = rewards >= 1;
+  const leftover = card.points - shop.goal;
+  $('who').textContent = `${card.name}: ${fmtPts(card.points)}`;
   $('foundBadge').hidden = !full;
-  if (full) $('foundStatus').textContent = `Ready to redeem: ${shop.reward}.`;
-  else if (cooldownMinutes > 0) $('foundStatus').textContent = `Already stamped recently. Next stamp in ~${cooldownMinutes} min.`;
-  else $('foundStatus').textContent = `${shop.goal - card.stamps} more stamp${shop.goal - card.stamps === 1 ? '' : 's'} until ${shop.reward}.`;
-  dots($('dots'), card.stamps, shop.goal);
-  $('stamp').disabled = full || cooldownMinutes > 0;
+  $('foundBadge').textContent = rewards > 1 ? `${rewards}× Reward ready` : 'Reward ready';
+  if (full) $('foundStatus').textContent = `Ready to redeem ${shop.reward} for ${fmtPts(shop.goal)} (${fmtPts(leftover)} kept).`;
+  else if (cooldownMinutes > 0) $('foundStatus').textContent = `Points were just added. Wait ~${cooldownMinutes} min before adding more.`;
+  else $('foundStatus').textContent = `${(shop.goal - card.points).toLocaleString()} more pts until ${shop.reward}.`;
+  $('foundBar').style.width = `${Math.min(100, Math.round((card.points / shop.goal) * 100))}%`;
+  $('foundBar').style.background = full ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
+  $('addPoints').disabled = cooldownMinutes > 0;
   $('redeem').disabled = !full;
+  $('redeem').textContent = `Redeem (-${shop.goal.toLocaleString()} pts)`;
   $('redeem').classList.toggle('btn-ready', full);
   $('redeem').classList.toggle('btn-secondary', !full);
   $('found').hidden = false;
@@ -240,31 +253,28 @@ function renderCard(card, cooldownMinutes = 0) {
 
 function show() {
   const sum = k => customers.reduce((n, c) => n + c[k], 0);
-  const readyCount = customers.filter(c => c.stamps >= shop.goal).length;
+  const readyCount = customers.filter(c => c.points >= shop.goal).length;
   const almostCount = customers.filter(c => isAlmostReady(c, shop.goal)).length;
-  const todayCount = customers.filter(c => isToday(c.lastStamp)).length;
+  const todayCount = customers.filter(c => isToday(c.lastPoints)).length;
 
-  $('statCustomers').textContent = customers.length;
-  $('statReady').textContent = readyCount;
+  $('statCustomers').textContent = customers.length.toLocaleString();
+  $('statReady').textContent = readyCount.toLocaleString();
   $('statReadyCard').classList.toggle('highlight', readyCount > 0);
-  $('statStamps').textContent = sum('stamps');
-  $('statRedeemed').textContent = sum('redeemed');
+  $('statPoints').textContent = sum('points').toLocaleString();
+  $('statRedeemed').textContent = sum('redeemed').toLocaleString();
 
   const opts = filterState();
   const fCount = activeFilterCount(opts);
   const isDefaultAll = fCount === 0 && !opts.query.trim();
-  const isQuickReady = opts.progress === 'ready' && fCount === 1;
-  const isQuickAlmost = opts.progress === 'almost' && fCount === 1;
-  const isQuickToday = opts.lastStamp === 'today' && fCount === 1;
 
   $('filterAll').textContent = `All (${customers.length})`;
   $('filterReady').textContent = `Reward ready (${readyCount})`;
   $('filterAlmost').textContent = `Almost ready (${almostCount})`;
-  $('filterToday').textContent = `Stamped today (${todayCount})`;
+  $('filterToday').textContent = `Earned today (${todayCount})`;
   $('filterAll').classList.toggle('active', isDefaultAll);
-  $('filterReady').classList.toggle('active', isQuickReady);
-  $('filterAlmost').classList.toggle('active', isQuickAlmost);
-  $('filterToday').classList.toggle('active', isQuickToday);
+  $('filterReady').classList.toggle('active', opts.progress === 'ready' && fCount === 1);
+  $('filterAlmost').classList.toggle('active', opts.progress === 'almost' && fCount === 1);
+  $('filterToday').classList.toggle('active', opts.lastPoints === 'today' && fCount === 1);
 
   $('toggleFilters').textContent = fCount > 0 ? `Filters (${fCount})` : 'Filters';
   $('resetFilters').hidden = fCount === 0 && !opts.query.trim() && opts.sort === 'newest';
@@ -281,8 +291,7 @@ function show() {
     return;
   }
 
-  const rows = filtered.map(c => buildCustomerCard(c, shop, day));
-  $('list').replaceChildren(...rows);
+  $('list').replaceChildren(...filtered.map(c => buildCustomerCard(c, shop, day)));
 }
 
 async function load(keepMsg = false) {
@@ -295,13 +304,12 @@ async function load(keepMsg = false) {
     $('shopSwatch').style.background = shop.color;
     $('shopTitle').textContent = shop.name;
     $('shopBadge').textContent = shop.slug;
-    $('shopMeta').textContent = `${shop.goal} stamps = ${shop.reward}`;
+    $('shopMeta').textContent = `${shop.goal.toLocaleString()} pts = ${shop.reward}`;
     $('join').href = `/join.html?shop=${shop.slug}`;
-    $('fMinStamps').max = shop.goal;
-    $('fMaxStamps').max = shop.goal;
-    $('fProgress').options[1].textContent = `Reward ready (${shop.goal}/${shop.goal})`;
-    $('fProgress').options[2].textContent = shop.goal <= 2 ? 'Almost ready (1 left)' : 'Almost ready (1–2 left)';
-    $('fProgress').options[3].textContent = shop.goal > 3 ? `In progress (1–${shop.goal - 3})` : 'In progress';
+    const minAlmost = Math.max(1, Math.ceil(shop.goal * 0.75));
+    $('fProgress').options[1].textContent = `Reward ready (${shop.goal.toLocaleString()}+ pts)`;
+    $('fProgress').options[2].textContent = minAlmost < shop.goal ? `Almost ready (${minAlmost}–${shop.goal - 1} pts)` : 'Almost ready (75%+)';
+    $('fProgress').options[3].textContent = minAlmost > 1 ? `In progress (1–${minAlmost - 1} pts)` : 'In progress';
     $('loginSection').hidden = true;
     $('dashboard').hidden = false;
     $('logout').hidden = false;
@@ -328,20 +336,17 @@ $('login').onsubmit = async e => {
 $('search').oninput = show;
 $('refresh').onclick = () => load();
 $('logout').onclick = loggedOut;
-for (const id of ['sort', 'fProgress', 'fRedeemed', 'fLastStamp', 'fJoined']) $(id).onchange = show;
-for (const id of ['fMinStamps', 'fMaxStamps']) $(id).oninput = show;
-$('toggleFilters').onclick = () => {
-  const opening = $('filtersPanel').hidden;
-  $('filtersPanel').hidden = !opening;
-};
+for (const id of ['sort', 'fProgress', 'fRedeemed', 'fLastPoints', 'fJoined']) $(id).onchange = show;
+for (const id of ['fMinPoints', 'fMaxPoints']) $(id).oninput = show;
+$('toggleFilters').onclick = () => { $('filtersPanel').hidden = !$('filtersPanel').hidden; };
 $('resetFilters').onclick = resetAllFilters;
-function applyQuick(progress, lastStamp) {
+function applyQuick(progress, lastPoints) {
   $('fProgress').value = progress;
   $('fRedeemed').value = 'any';
-  $('fLastStamp').value = lastStamp;
+  $('fLastPoints').value = lastPoints;
   $('fJoined').value = 'any';
-  $('fMinStamps').value = '';
-  $('fMaxStamps').value = '';
+  $('fMinPoints').value = '';
+  $('fMaxPoints').value = '';
   show();
 }
 $('filterAll').onclick = () => applyQuick('any', 'any');
@@ -350,6 +355,9 @@ $('filterAlmost').onclick = () => applyQuick('almost', 'any');
 $('filterToday').onclick = () => applyQuick('any', 'today');
 $('stopScan').onclick = () => { stop(); say(''); };
 $('clearFound').onclick = () => { $('found').hidden = true; token = null; say(''); };
+document.querySelectorAll('.presets button').forEach(btn => {
+  btn.onclick = () => { $('awardAmount').value = btn.dataset.pts; };
+});
 
 $('copyJoin').onclick = async () => {
   const url = `${location.origin}/join.html?shop=${shop.slug}`;
@@ -409,11 +417,24 @@ async function tick() {
   requestAnimationFrame(tick);
 }
 
-for (const action of ['stamp', 'redeem']) $(action).onclick = async () => {
+$('addPoints').onclick = async () => {
+  const amount = Number($('awardAmount').value);
   try {
-    const { card, warning } = await api(action, { session, token });
-    renderCard(card, action === 'stamp' ? 10 : 0);
-    say(warning ?? (action === 'stamp' ? 'Stamp added.' : 'Reward redeemed.'));
+    const { card, warning } = await api('addPoints', { session, token, amount });
+    renderCard(card, 1);
+    say(warning ?? `Added ${fmtPts(amount)}.`);
+    await load(true);
+  } catch (err) {
+    if (err.message === 'Please log in again.') loggedOut();
+    else say(err.message);
+  }
+};
+
+$('redeem').onclick = async () => {
+  try {
+    const { card, warning } = await api('redeem', { session, token });
+    renderCard(card, 0);
+    say(warning ?? `Reward redeemed (${fmtPts(shop.goal)} used, ${fmtPts(card.points)} left).`);
     await load(true);
   } catch (err) {
     if (err.message === 'Please log in again.') loggedOut();

@@ -1,6 +1,6 @@
-# Stamp card website
+# Points card website
 
-Pages: `/` staff login (customer list and scanner), `/admin.html` add a shop, `/join.html?shop=CODE` customer sign-up (the till QR).
+Pages: `/` staff login (dashboard, customer list and scanner), `/admin.html` manage shops and view any shop's dashboard, `/join.html?shop=CODE` customer sign-up (the till QR).
 
 ## 1. Database (Supabase, free plan)
 1. Create a project at supabase.com.
@@ -22,8 +22,8 @@ Pages: `/` staff login (customer list and scanner), `/admin.html` add a shop, `/
 If you change variables later, redeploy.
 
 ## 3. Test
-Open your site, add a shop, open the join link on one phone and `/staff.html` on another.
-A card can be stamped once every 10 minutes.
+Open your site, add a shop, open the join link on one phone and `/` on another.
+Points can be awarded once per minute (to prevent accidental double-scans). Redeeming a reward deducts the shop's reward threshold and keeps any leftover points.
 
 ## 4. Google Wallet (optional, add after step 3 works)
 1. Create an issuer account in the Google Pay & Wallet console; note the Issuer ID.
@@ -35,6 +35,5 @@ A card can be stamped once every 10 minutes.
 ## Limits of this first version
 - No Apple Wallet. iPhone customers use the web card.
 - All shops share the scissors picture and the logo (`public/hero.png`, `public/logo.png`).
-- No editing or deleting shops from the site; use the Supabase table editor.
 - Sign-up has no bot protection.
 - Vercel's free plan is for non-commercial use only. Change plan or host before charging.
