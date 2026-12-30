@@ -340,6 +340,7 @@
     </div>
   </div>
   <ul id="list"></ul>
+  <button type="button" id="toggleShowAll" class="btn-secondary" hidden style="margin-top:10px">View all</button>
 </section>
 
 <canvas id="canvas" hidden></canvas>
@@ -354,7 +355,8 @@ import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, i
 import { animateNumber, renderInteractiveCharts, celebrate, formatAwardPreview } from '/widgets.js';
 
 let session = null, customerSession = null, token = null, stream = null, custStream = null, shop = null, customers = [], editDrafts = [], pendingLogo = null;
-let allShops = [], selectedShop = null, resettingCustomerId = null, homeTypeFilter = 'all', currentFoundCard = null;
+const CUSTOMER_PAGE_SIZE = 5;
+let allShops = [], selectedShop = null, resettingCustomerId = null, homeTypeFilter = 'all', currentFoundCard = null, showAllCustomers = false;
 
 const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
 const dayUtc = d => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -436,6 +438,7 @@ function activeFilterCount(opts) {
   return n;
 }
 function resetAllFilters() {
+  showAllCustomers = false;
   $('search').value = '';
   $('sort').value = 'newest';
   $('fProgress').value = 'any';
@@ -902,9 +905,11 @@ function show() {
   });
 
   const filtered = filterAndSortCustomers(customers, shop, opts);
-  $('shownCount').textContent = (filtered.length === customers.length && opts.sort === 'newest') ? '' : `Showing ${filtered.length} of ${customers.length}`;
-
+  const canExpand = filtered.length > CUSTOMER_PAGE_SIZE;
+  const visible = (canExpand && !showAllCustomers) ? filtered.slice(0, CUSTOMER_PAGE_SIZE) : filtered;
   if (!filtered.length) {
+    $('shownCount').textContent = '';
+    $('toggleShowAll').hidden = true;
     const empty = document.createElement('li');
     empty.className = 'muted';
     empty.textContent = customers.length ? 'No customers match that filter or search.' : 'No customers have signed up yet.';
@@ -912,7 +917,19 @@ function show() {
     return;
   }
 
-  $('list').replaceChildren(...filtered.map(c => {
+  if (canExpand && !showAllCustomers) {
+    $('shownCount').textContent = filtered.length === customers.length
+      ? `Showing ${visible.length} of ${customers.length}`
+      : `Showing ${visible.length} of ${filtered.length} matching (${customers.length} total)`;
+    $('toggleShowAll').textContent = `View all (${filtered.length})`;
+    $('toggleShowAll').hidden = false;
+  } else {
+    $('shownCount').textContent = (filtered.length === customers.length && opts.sort === 'newest') ? '' : `Showing ${filtered.length} of ${customers.length}`;
+    $('toggleShowAll').textContent = `Show first ${CUSTOMER_PAGE_SIZE}`;
+    $('toggleShowAll').hidden = !canExpand;
+  }
+
+  $('list').replaceChildren(...visible.map(c => {
     const extra = document.createElement('div');
     extra.className = 'row';
     extra.style.margin = '4px 0 0';
@@ -1042,6 +1059,7 @@ $('logout').onclick = loggedOut;
 for (const id of ['sort', 'fProgress', 'fRedeemed', 'fLastPoints', 'fJoined']) $(id).onchange = show;
 for (const id of ['fMinPoints', 'fMaxPoints']) $(id).oninput = show;
 $('toggleFilters').onclick = () => { $('filtersPanel').hidden = !$('filtersPanel').hidden; };
+$('toggleShowAll').onclick = () => { showAllCustomers = !showAllCustomers; show(); };
 $('resetFilters').onclick = resetAllFilters;
 function applyQuick(progress, lastPoints) {
   $('fProgress').value = progress;
