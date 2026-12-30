@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from '../lib/db.js';
-import { same, hashPin, checkPin, makeSession, readSession, makeAdminSession, readAdminSession } from '../lib/auth.js';
+import { same, hashPin, checkPin, makeSession, readSession, makeAdminSession, readAdminSession, makeCustomerSession, readCustomerSession } from '../lib/auth.js';
 import { logoPublicUrl, uploadLogo, deleteLogo } from '../lib/storage.js';
 
 const STAMP_COOLDOWN_MIN = 10;
@@ -24,6 +24,38 @@ const phoneOk = v => {
   }
   return s;
 };
+const emailOk = v => {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s || s.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) {
+    fail(400, 'Enter a valid email address.');
+  }
+  return s;
+};
+const customerPinOk = v => /^\d{4,6}$/.test(String(v ?? '')) ? String(v) : fail(400, 'PIN must be 4 to 6 digits.');
+async function loadCustomerCards(ids) {
+  if (!ids.length) return [];
+  const rows = await db('GET', `customers?id=in.(${ids.join(',')})&select=id,shop_id,token,name,email,phone,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=100`);
+  if (!rows.length) return [];
+  const shopIds = [...new Set(rows.map(r => r.shop_id))];
+  const shopRows = await db('GET', `shops?id=in.(${shopIds.join(',')})&select=id,slug,name,reward,goal,program_type,rewards,logo_path,color`);
+  const shopMap = new Map(shopRows.map(s => [s.id, s]));
+  return rows.map(c => {
+    const s = shopMap.get(c.shop_id);
+    if (!s) return null;
+    return {
+      token: c.token,
+      shop: publicShop(s),
+      card: {
+        name: c.name,
+        email: c.email ?? null,
+        points: c.points,
+        redeemed: c.redeemed,
+        joined: c.created_at,
+        lastPoints: Date.parse(c.last_points_at) > 0 ? c.last_points_at : null
+      }
+    };
+  }).filter(Boolean);
+}
 const shopProgram = s => s.program_type === 'stamps' ? 'stamps' : 'points';
 const cooldownMin = s => shopProgram(s) === 'stamps' ? STAMP_COOLDOWN_MIN : POINTS_COOLDOWN_MIN;
 const normalizeRewards = s => {
@@ -85,7 +117,14 @@ const publicShop = s => {
 };
 const publicCard = c => ({ name: c.name, points: c.points, redeemed: c.redeemed });
 const formatCustomer = c => ({
-  name: c.name, phone: c.phone ?? null, points: c.points, redeemed: c.redeemed, joined: c.created_at,
+  id: c.id,
+  name: c.name,
+  email: c.email ?? null,
+  phone: c.phone ?? null,
+  hasPin: Boolean(c.pin_hash),
+  points: c.points,
+  redeemed: c.redeemed,
+  joined: c.created_at,
   lastPoints: Date.parse(c.last_points_at) > 0 ? c.last_points_at : null
 });
 const one = async path => (await db('GET', path))[0];
@@ -152,8 +191,8 @@ const actions = {
   async adminCustomers(b) {
     requireAdmin(b);
     const shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
-    const rows = await db('GET', `customers?shop_id=eq.${shop.id}&select=id,name,phone,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
-    return { shop: publicShop(shop), customers: rows.map(c => ({ id: c.id, ...formatCustomer(c) })) };
+    const rows = await db('GET', `customers?shop_id=eq.${shop.id}&select=id,name,email,phone,pin_hash,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
+    return { shop: publicShop(shop), customers: rows.map(formatCustomer) };
   },
   async deleteCustomer(b) {
     requireAdmin(b);
@@ -223,9 +262,68 @@ const actions = {
       shop_id: shop.id,
       token,
       name: text(b.name, 60, 'full name'),
-      phone: phoneOk(b.phone)
+      email: emailOk(b.email),
+      phone: phoneOk(b.phone),
+      pin_hash: hashPin(customerPinOk(b.pin))
     });
     return { token };
+  },
+  async customerLogin(b) {
+    const rawName = text(b.name, 60, 'full name');
+    const pin = String(b.pin ?? '');
+    if (!/^\d{4,6}$/.test(pin)) fail(403, 'Wrong full name or PIN.');
+    const nameLower = rawName.toLowerCase();
+    const safePattern = rawName.replace(/[%_*\\]/g, '');
+    const candidates = await db('GET', `customers?select=id,name,pin_hash,fails,locked_until&name=ilike.${encodeURIComponent(safePattern)}&limit=100`);
+    const withPin = candidates.filter(c => c.name.trim().toLowerCase() === nameLower && c.pin_hash);
+    if (!withPin.length) fail(403, 'Wrong full name or PIN.');
+    const now = Date.now();
+    const unlocked = withPin.filter(c => new Date(c.locked_until) <= now);
+    if (!unlocked.length) fail(429, 'Too many tries. Wait 15 minutes.');
+    const matchedIds = [];
+    for (const c of unlocked) {
+      const fails = c.fails + 1;
+      const [claimed] = await db('PATCH', `customers?id=eq.${c.id}&fails=eq.${c.fails}`,
+        { fails: fails % 5, locked_until: new Date(fails >= 5 ? now + 15 * 60e3 : 0).toISOString() });
+      if (!claimed) continue;
+      if (checkPin(pin, c.pin_hash)) {
+        await db('PATCH', `customers?id=eq.${c.id}`, { fails: 0, locked_until: new Date(0).toISOString() });
+        matchedIds.push(c.id);
+      }
+    }
+    if (!matchedIds.length) fail(403, 'Wrong full name or PIN.');
+    const cards = await loadCustomerCards(matchedIds);
+    return {
+      customerSession: makeCustomerSession(matchedIds),
+      name: cards[0]?.card.name ?? rawName,
+      cards
+    };
+  },
+  async customerDashboard(b) {
+    const ids = readCustomerSession(b.customerSession) ?? fail(401, 'Please log in again.');
+    const cards = await loadCustomerCards(ids);
+    if (!cards.length) fail(401, 'Please log in again.');
+    return { name: cards[0].card.name, cards };
+  },
+  async resetCustomerPin(b) {
+    const isAdmin = b.adminSession !== undefined && b.adminSession !== null && b.adminSession !== '';
+    let shop;
+    if (isAdmin) {
+      if (!readAdminSession(b.adminSession)) fail(401, 'Please log in again.');
+      shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
+    } else {
+      const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
+      shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
+    }
+    const newPin = customerPinOk(b.newPin);
+    const id = uuidOk(b.customerId);
+    const [updated] = await db('PATCH', `customers?id=eq.${id}&shop_id=eq.${shop.id}`, {
+      pin_hash: hashPin(newPin),
+      fails: 0,
+      locked_until: new Date(0).toISOString()
+    });
+    if (!updated) fail(404, 'Customer not found.');
+    return { updated: updated.id, name: updated.name };
   },
   async card(b) {
     const customer = await one(`customers?token=eq.${tokenOk(b.token)}`) ?? fail(404, 'Card not found.');
@@ -247,7 +345,7 @@ const actions = {
   async customers(b) {
     const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
     const shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
-    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=name,phone,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
+    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=id,name,email,phone,pin_hash,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
     return { shop: publicShop(shop), customers: rows.map(formatCustomer) };
   },
   async lookup(b) {

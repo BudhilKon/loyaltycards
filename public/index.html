@@ -6,12 +6,55 @@
 <section id="homeSection">
   <h1>Loyalty Cards</h1>
   <p class="muted" style="margin-top:-6px">Choose a shop to open your card or sign in as staff.</p>
-  <input id="shopSearch" type="search" placeholder="Search shops" aria-label="Search shops" style="margin-top:8px">
+  <button type="button" id="openCustLogin" style="margin:12px 0 6px">Customer login · View my cards</button>
+  <input id="shopSearch" type="search" placeholder="Search shops" aria-label="Search shops" style="margin-top:10px">
   <div id="homeShopsList" style="margin-top:10px"></div>
   <aside id="aboutPanel" class="about-panel" hidden>
     <h2>About developer</h2>
     <p id="aboutText"></p>
   </aside>
+</section>
+
+<section id="customerLoginSection" hidden>
+  <button type="button" id="backHomeFromCustLogin" class="btn-link">← All shops</button>
+  <h1 style="margin-top:8px">Customer login</h1>
+  <p class="muted">Enter your full name and security PIN to see all shops you’re registered with.</p>
+  <form id="custLoginForm">
+    <label for="custLoginName">Full name</label>
+    <input id="custLoginName" required maxlength="60" autocomplete="name" placeholder="Your full name">
+    <label for="custLoginPin">Security PIN (4–6 digits)</label>
+    <input id="custLoginPin" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" required autocomplete="current-password" placeholder="4–6 digit PIN">
+    <button type="submit">Log in</button>
+  </form>
+</section>
+
+<section id="customerDashboard" hidden>
+  <div class="row-between">
+    <div>
+      <h1 id="custDashTitle" style="margin:0">My loyalty cards</h1>
+      <p id="custDashMeta" class="muted"></p>
+    </div>
+    <div class="row" style="margin:0">
+      <button type="button" id="custRefresh" class="btn-sm btn-secondary">Refresh</button>
+      <button type="button" id="custChangePinBtn" class="btn-sm btn-secondary">Change PIN</button>
+    </div>
+  </div>
+
+  <div id="changePinGuide" class="panel" hidden>
+    <div class="row-between">
+      <h2 style="margin:0">How to change your PIN</h2>
+      <button type="button" id="closePinGuide" class="btn-sm btn-secondary">Close</button>
+    </div>
+    <ol style="margin:10px 0 6px;padding-left:20px;color:#ddd;font-size:.94rem">
+      <li>Go to the outlet you’re registered with in person.</li>
+      <li>Show valid identification (ID) to the shop staff to verify it’s you.</li>
+      <li>Ask the staff member to change your security PIN from their dashboard.</li>
+    </ol>
+    <p class="muted" style="margin:8px 0 0">For your security, PINs can only be changed in person by the shop.</p>
+  </div>
+
+  <ul id="custCardsList" style="margin-top:12px"></ul>
+  <button type="button" id="custBrowseShops" class="btn-secondary">Browse all shops</button>
 </section>
 
 <section id="choiceSection" hidden>
@@ -199,7 +242,7 @@
     <button type="button" id="filterAlmost">Almost ready</button>
     <button type="button" id="filterToday">Earned today</button>
   </div>
-  <input id="search" type="search" placeholder="Search by name or phone" aria-label="Search by name or phone">
+  <input id="search" type="search" placeholder="Search by name, phone or email" aria-label="Search by name, phone or email">
   <div class="sort-bar">
     <select id="sort" aria-label="Sort customers">
       <option value="newest">Sort: Newest joined</option>
@@ -278,8 +321,8 @@
 <script type="module">
 import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels, readImageAsDataUrl } from '/app.js';
 
-let session = null, token = null, stream = null, custStream = null, shop = null, customers = [], editDrafts = [], pendingLogo = null;
-let allShops = [], selectedShop = null;
+let session = null, customerSession = null, token = null, stream = null, custStream = null, shop = null, customers = [], editDrafts = [], pendingLogo = null;
+let allShops = [], selectedShop = null, resettingCustomerId = null;
 
 const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
 const dayUtc = d => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -385,13 +428,137 @@ function showPublicScreen(which) {
   $('homeSection').hidden = which !== 'home';
   $('choiceSection').hidden = which !== 'choice';
   $('customerScanSection').hidden = which !== 'custScan';
+  $('customerLoginSection').hidden = which !== 'custLogin';
+  $('customerDashboard').hidden = which !== 'custDash';
   $('loginSection').hidden = which !== 'login';
   $('dashboard').hidden = which !== 'dashboard';
-  $('logout').hidden = which !== 'dashboard';
-  document.body.classList.toggle('has-signout', which === 'dashboard');
-  $('main').classList.toggle('wide', which === 'dashboard');
+  const signedIn = which === 'dashboard' || which === 'custDash';
+  $('logout').hidden = !signedIn;
+  document.body.classList.toggle('has-signout', signedIn);
+  $('main').classList.toggle('wide', signedIn);
   if (which === 'home') document.title = 'Loyalty Cards';
 }
+
+function renderCustomerDashboard(name, cards) {
+  document.title = `${name} · My loyalty cards`;
+  $('custDashTitle').textContent = `Welcome, ${name}`;
+  const ready = cards.filter(item => item.card.points >= item.shop.goal).length;
+  $('custDashMeta').textContent = `${cards.length} registered shop${cards.length === 1 ? '' : 's'} · ${ready} reward${ready === 1 ? '' : 's'} ready`;
+
+  if (!cards.length) {
+    const empty = document.createElement('li');
+    empty.className = 'muted';
+    empty.textContent = 'No registered shops found.';
+    $('custCardsList').replaceChildren(empty);
+    return;
+  }
+
+  const items = cards.map(({ token: cardToken, shop: s, card: c }) => {
+    const stamps = isStamps(s);
+    const rewards = shopRewards(s);
+    const unlocked = rewards.filter(r => c.points >= r.cost).length;
+    const full = unlocked >= 1;
+    const li = document.createElement('li');
+    li.className = 'shop-card';
+
+    const head = document.createElement('div');
+    head.className = 'shop-head';
+    if (s.logoUrl) {
+      const img = document.createElement('img');
+      img.className = 'shop-thumb';
+      img.src = s.logoUrl;
+      img.alt = '';
+      head.append(img);
+    } else {
+      const sw = document.createElement('span');
+      sw.className = 'swatch';
+      sw.style.background = s.color;
+      head.append(sw);
+    }
+    const title = document.createElement('strong');
+    title.textContent = s.name;
+    const typeBadge = document.createElement('span');
+    typeBadge.className = `badge ${stamps ? 'badge-stamps' : 'badge-points'}`;
+    typeBadge.textContent = stamps ? 'Stamps' : 'Points';
+    const status = document.createElement('span');
+    status.style.marginLeft = 'auto';
+    if (full) {
+      status.className = 'pill-ready';
+      status.textContent = stamps
+        ? `${c.points}/${s.goal} · Reward ready`
+        : `${fmtPts(c.points)} · ${unlocked > 1 ? `${unlocked} rewards` : 'Reward ready'}`;
+    } else {
+      status.className = 'badge';
+      status.textContent = stamps ? `${c.points}/${s.goal}` : `${c.points.toLocaleString()}/${s.goal.toLocaleString()} pts`;
+    }
+    head.append(title, typeBadge, status);
+
+    const target = !stamps ? (rewards.find(r => c.points < r.cost)?.cost ?? s.goal) : s.goal;
+    const bar = document.createElement('div');
+    bar.className = 'progress';
+    const fill = document.createElement('div');
+    fill.style.width = `${Math.min(100, Math.round((c.points / target) * 100))}%`;
+    fill.style.background = full ? '#8be296' : (isDarkColor(s.color) ? '#f4f4f4' : s.color);
+    bar.append(fill);
+
+    const meta = document.createElement('small');
+    meta.textContent = `${shopRewardsSummary(s)} · Redeemed: ${c.redeemed}`;
+
+    const openBtn = document.createElement('a');
+    openBtn.className = 'btn-inline';
+    openBtn.style.alignSelf = 'flex-start';
+    openBtn.href = `/card.html#${cardToken}`;
+    openBtn.textContent = 'Open card & QR';
+
+    li.append(head, bar, meta, openBtn);
+    return li;
+  });
+  $('custCardsList').replaceChildren(...items);
+}
+
+async function loadCustomerDashboard(keepMsg = false) {
+  try {
+    const r = await api('customerDashboard', { customerSession });
+    renderCustomerDashboard(r.name, r.cards);
+    showPublicScreen('custDash');
+    if (!keepMsg) say('');
+  } catch (err) {
+    if (err.message === 'Please log in again.') loggedOut();
+    else say(err.message);
+  }
+}
+
+$('openCustLogin').onclick = () => {
+  $('custLoginPin').value = '';
+  say('');
+  showPublicScreen('custLogin');
+  $('custLoginName').focus();
+};
+$('backHomeFromCustLogin').onclick = () => { say(''); showPublicScreen('home'); };
+$('custBrowseShops').onclick = () => {
+  $('changePinGuide').hidden = true;
+  say('');
+  if (allShops.length) showPublicScreen('home');
+  else loadHome();
+};
+$('custRefresh').onclick = () => loadCustomerDashboard();
+$('custChangePinBtn').onclick = () => { $('changePinGuide').hidden = !$('changePinGuide').hidden; };
+$('closePinGuide').onclick = () => { $('changePinGuide').hidden = true; };
+$('custLoginForm').onsubmit = async e => {
+  e.preventDefault();
+  say('Logging in…');
+  try {
+    const r = await api('customerLogin', { name: $('custLoginName').value, pin: $('custLoginPin').value });
+    customerSession = r.customerSession;
+    try { sessionStorage.setItem('customerSession', customerSession); sessionStorage.removeItem('staff'); } catch {}
+    session = null;
+    $('custLoginPin').value = '';
+    $('changePinGuide').hidden = true;
+    renderCustomerDashboard(r.name, r.cards);
+    showPublicScreen('custDash');
+    say('');
+  } catch (err) { say(err.message); }
+};
 
 function renderHomeShops() {
   const q = $('shopSearch').value.trim().toLowerCase();
@@ -549,7 +716,8 @@ function stop() {
 
 function loggedOut() {
   stop();
-  try { sessionStorage.removeItem('staff'); } catch {}
+  stopCust();
+  try { sessionStorage.removeItem('staff'); sessionStorage.removeItem('customerSession'); } catch {}
   $('logout').hidden = true;
   document.body.classList.remove('has-signout');
   location.reload();
@@ -634,7 +802,64 @@ function show() {
     return;
   }
 
-  $('list').replaceChildren(...filtered.map(c => buildCustomerCard(c, shop, day)));
+  $('list').replaceChildren(...filtered.map(c => {
+    const extra = document.createElement('div');
+    extra.className = 'row';
+    extra.style.margin = '4px 0 0';
+    if (resettingCustomerId === c.id) {
+      const form = document.createElement('form');
+      form.className = 'panel';
+      form.style.cssText = 'width:100%;margin:6px 0 0;padding:12px';
+      const note = document.createElement('small');
+      note.className = 'muted';
+      note.textContent = `Verify ${c.name}’s ID before changing their PIN.`;
+      const pinIn = document.createElement('input');
+      pinIn.type = 'password';
+      pinIn.inputMode = 'numeric';
+      pinIn.pattern = '\\d{4,6}';
+      pinIn.minLength = 4;
+      pinIn.maxLength = 6;
+      pinIn.required = true;
+      pinIn.placeholder = 'New PIN (4–6 digits)';
+      pinIn.autocomplete = 'new-password';
+      pinIn.style.marginTop = '8px';
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.margin = '8px 0 0';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'submit';
+      saveBtn.className = 'btn-sm';
+      saveBtn.textContent = 'Save PIN';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn-sm btn-secondary';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.onclick = () => { resettingCustomerId = null; say(''); show(); };
+      row.append(saveBtn, cancelBtn);
+      form.append(note, pinIn, row);
+      form.onsubmit = async e => {
+        e.preventDefault();
+        saveBtn.disabled = true;
+        try {
+          await api('resetCustomerPin', { session, customerId: c.id, newPin: pinIn.value });
+          resettingCustomerId = null;
+          show();
+          say(`PIN updated for "${c.name}".`);
+        } catch (err) {
+          if (err.message === 'Please log in again.') loggedOut();
+          else { saveBtn.disabled = false; say(err.message); }
+        }
+      };
+      return buildCustomerCard(c, shop, day, form);
+    }
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = 'btn-sm btn-secondary';
+    pinBtn.textContent = c.hasPin ? 'Reset PIN' : 'Set PIN';
+    pinBtn.onclick = () => { resettingCustomerId = c.id; say(''); show(); };
+    extra.append(pinBtn);
+    return buildCustomerCard(c, shop, day, extra);
+  }));
 }
 
 async function load(keepMsg = false) {
@@ -926,8 +1151,12 @@ async function loadHome() {
   } catch (err) { say(err.message); }
 }
 
-try { session = sessionStorage.getItem('staff'); } catch {}
+try {
+  session = sessionStorage.getItem('staff');
+  customerSession = sessionStorage.getItem('customerSession');
+} catch {}
 if (session) load();
+else if (customerSession) loadCustomerDashboard();
 else loadHome();
 </script>
 </body></html>

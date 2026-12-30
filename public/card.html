@@ -25,6 +25,19 @@
 
 <div class="qr" id="qr"></div>
 <p class="muted" style="text-align:center">Bookmark this page or add it to your home screen for quick access.</p>
+<div class="row" style="justify-content:center;margin-top:8px">
+  <button type="button" id="togglePinHelp" class="btn-sm btn-secondary">Change PIN</button>
+  <a href="/" class="btn-inline">All shops</a>
+</div>
+<div id="pinHelpBox" class="panel" hidden>
+  <h2 style="margin:0 0 6px">How to change your PIN</h2>
+  <ol style="margin:6px 0;padding-left:20px;color:#ccc;font-size:.92rem">
+    <li>Visit the outlet in person.</li>
+    <li>Show valid identification (ID) to the shop staff so they can verify your account.</li>
+    <li>Ask the staff member to reset your security PIN from their dashboard.</li>
+  </ol>
+  <p class="muted" style="margin:8px 0 0">For your security, PINs can only be changed in person by the shop.</p>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { $, say, api, isStamps, fmtPts, shopRewards, dots, isDarkColor, renderRewardsTierList } from '/app.js';
@@ -78,6 +91,7 @@ async function load() {
   } catch (e) { say(e.message); }
 }
 load();
+$('togglePinHelp').onclick = () => { $('pinHelpBox').hidden = !$('pinHelpBox').hidden; };
 document.addEventListener('visibilitychange', () => document.hidden || load());
 </script>
 <p id="msg" role="status"></p></main></body></html>

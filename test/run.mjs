@@ -7,7 +7,7 @@ const storage = new Map();
 const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const TINY_PNG_2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 const epoch = new Date(0).toISOString();
-const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [], rewards_updated_at: null, logo_path: null }, customers: { points: 0, redeemed: 0, last_points_at: epoch }, site_settings: {} };
+const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [], rewards_updated_at: null, logo_path: null }, customers: { email: null, pin_hash: null, fails: 0, locked_until: epoch, points: 0, redeemed: 0, last_points_at: epoch }, site_settings: {} };
 globalThis.fetch = async (url, { method, body }) => {
   const u = new URL(url);
   if (u.pathname.startsWith('/storage/v1/object/shop-logos/')) {
@@ -22,6 +22,8 @@ globalThis.fetch = async (url, { method, body }) => {
   const name = u.pathname.split('/').pop();
   const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit'].includes(k)).every(([k, v]) => {
     if (v === 'is.null') return r[k] == null;
+    if (v.startsWith('ilike.')) return String(r[k] ?? '').toLowerCase() === decodeURIComponent(v.slice(6)).toLowerCase();
+    if (v.startsWith('in.(') && v.endsWith(')')) return v.slice(4, -1).split(',').includes(String(r[k]));
     return String(r[k]) === v.slice(3);
   });
   let rows = tables[name].filter(match);
@@ -77,8 +79,10 @@ assert.equal(ptsCreated.shop.goal, 50); // Sorted ascending: cheapest tier first
 assert.deepEqual(ptsCreated.shop.rewards.map(r => r.cost), [50, 100, 200]);
 const [beard, cut, pack] = ptsCreated.shop.rewards;
 
-assert.equal((await call('join', { slug: 'pts-shop', name: 'Alex Morgan', phone: 'bad' })).status, 400);
-const { token: ptsTok } = await call('join', { slug: 'pts-shop', name: 'Alex Morgan', phone: '+44 7700 900077' });
+assert.equal((await call('join', { slug: 'pts-shop', name: 'Alex Morgan', email: 'bad', phone: '+44 7700 900077', pin: '4821' })).status, 400);
+assert.equal((await call('join', { slug: 'pts-shop', name: 'Alex Morgan', email: 'alex@example.com', phone: 'bad', pin: '4821' })).status, 400);
+assert.equal((await call('join', { slug: 'pts-shop', name: 'Alex Morgan', email: 'alex@example.com', phone: '+44 7700 900077', pin: '12' })).status, 400);
+const { token: ptsTok } = await call('join', { slug: 'pts-shop', name: 'Alex Morgan', email: 'alex@example.com', phone: '+44 7700 900077', pin: '4821' });
 const { session: ptsSession } = await call('login', { slug: 'pts-shop', pin: '123456' });
 assert.equal((await call('addPoints', { session: ptsSession, token: ptsTok, amount: 0 })).status, 400);
 assert.equal((await call('addPoints', { session: ptsSession, token: ptsTok, amount: 120 })).card.points, 120);
@@ -107,7 +111,9 @@ const stpCreated = await call('createShop', stampShop);
 assert.equal(stpCreated.status, 200);
 assert.equal(stpCreated.shop.programType, 'stamps');
 assert.equal(stpCreated.shop.goal, 2);
-const { token: stpTok } = await call('join', { slug: 'stp-shop', name: 'Samira Patel', phone: '+91 9876543210' });
+const { token: stpTok } = await call('join', { slug: 'stp-shop', name: 'Samira Patel', email: 'samira@example.com', phone: '+91 9876543210', pin: '5511' });
+// Second shop registration with same name + PIN as Alex Morgan to test cross-shop customer dashboard!
+await call('join', { slug: 'stp-shop', name: 'Alex Morgan', email: 'alex@example.com', phone: '+44 7700 900077', pin: '4821' });
 const { session: stpSession } = await call('login', { slug: 'stp-shop', pin: '123456' });
 // Cross-shop isolation
 assert.equal((await call('addPoints', { session: stpSession, token: ptsTok })).status, 404);
@@ -140,10 +146,36 @@ assert.equal(ps.rewards.length, 3);
 assert.equal(ss.programType, 'stamps');
 assert.equal(ss.totalPoints, 0);
 
-const stpCust = (await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers[0];
+assert.equal((await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers.length, 2);
+const stpCust = (await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers.find(c => c.name === 'Samira Patel');
+assert.equal(stpCust.email, 'samira@example.com');
+assert.equal(stpCust.hasPin, true);
+assert.ok(!JSON.stringify(stpCust).includes('pin_hash'));
 assert.equal((await call('deleteCustomer', { adminSession: stpSession, slug: 'stp-shop', customerId: stpCust.id })).status, 401);
 assert.equal((await call('deleteCustomer', { adminSession, slug: 'pts-shop', customerId: stpCust.id })).status, 404);
 assert.equal((await call('deleteCustomer', { adminSession, slug: 'stp-shop', customerId: stpCust.id })).status, 200);
+
+// 3b. Customer login across multiple shops + staff-only PIN reset
+assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '9999' })).status, 403);
+const custLogin = await call('customerLogin', { name: 'alex morgan', pin: '4821' });
+assert.equal(custLogin.status, 200);
+assert.equal(custLogin.cards.length, 2); // BOTH pts-shop and stp-shop!
+const custDash = await call('customerDashboard', { customerSession: custLogin.customerSession });
+assert.equal(custDash.status, 200);
+assert.equal(custDash.cards.length, 2);
+assert.equal((await call('customerDashboard', { customerSession: ptsSession })).status, 401);
+// Staff can reset PIN ONLY for customers in their own shop
+const alexInPts = (await call('customers', { session: ptsSession })).customers.find(c => c.name === 'Alex Morgan');
+assert.equal((await call('resetCustomerPin', { session: stpSession, customerId: alexInPts.id, newPin: '7788' })).status, 404);
+assert.equal((await call('resetCustomerPin', { session: ptsSession, customerId: alexInPts.id, newPin: '12' })).status, 400);
+assert.equal((await call('resetCustomerPin', { session: ptsSession, customerId: alexInPts.id, newPin: '7788' })).status, 200);
+// New PIN logs into pts-shop card; old PIN still matches stp-shop card!
+assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).cards.length, 1);
+assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '4821' })).cards.length, 1);
+// Admin can also reset PIN on stp-shop
+const alexInStp = (await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers.find(c => c.name === 'Alex Morgan');
+assert.equal((await call('resetCustomerPin', { adminSession, slug: 'stp-shop', customerId: alexInStp.id, newPin: '7788' })).status, 200);
+assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).cards.length, 2);
 
 // 4. Staff updateRewards once-per-month (30-day) limit + admin bypass
 const badUpd = await call('updateRewards', { session: 'bad', reward: 'X', goal: 5 });
@@ -189,7 +221,7 @@ assert.equal((await call('deleteShop', { adminSession, slug: 'pts-shop' })).stat
 assert.equal((await call('deleteShop', { adminSession, adminCode: 'admin', slug: 'pts-shop' })).status, 200);
 assert.equal((await call('adminShops', { adminSession })).shops.length, 1);
 assert.equal(storage.size, 1); // deleted shop's logo removed from storage!
-assert.equal(tables.customers.length, 0);
+assert.equal(tables.customers.length, 1); // Alex Morgan remains in stp-shop
 
 for (let i = 0; i < 5; i++) await call('login', { slug: 'stp-shop', pin: '000000' });
 assert.equal((await call('login', { slug: 'stp-shop', pin: '123456' })).status, 429);

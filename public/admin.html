@@ -238,7 +238,7 @@
     <button type="button" id="filterAlmost">Almost ready</button>
     <button type="button" id="filterToday">Earned today</button>
   </div>
-  <input id="search" type="search" placeholder="Search by name or phone" aria-label="Search by name or phone">
+  <input id="search" type="search" placeholder="Search by name, phone or email" aria-label="Search by name, phone or email">
   <div class="sort-bar">
     <select id="sort" aria-label="Sort customers">
       <option value="newest">Sort: Newest joined</option>
@@ -323,6 +323,7 @@ let adminSession = null;
 let shops = [];
 let confirmingSlug = null;
 let confirmingCustomerId = null;
+let resettingCustomerId = null;
 let activeShop = null;
 let activeCustomers = [];
 let createdSlug = null;
@@ -725,6 +726,7 @@ function renderCustomers() {
   }
 
   const rows = filtered.map(c => {
+    const wrap = document.createElement('div');
     const actions = document.createElement('div');
     actions.className = 'row';
     actions.style.margin = '4px 0 0';
@@ -744,15 +746,69 @@ function renderCustomers() {
 
       actions.append(confirmBtn, cancelBtn);
     } else {
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'btn-sm btn-secondary';
+      pinBtn.textContent = c.hasPin ? 'Reset PIN' : 'Set PIN';
+      pinBtn.onclick = () => { confirmingCustomerId = null; resettingCustomerId = resettingCustomerId === c.id ? null : c.id; say(''); renderCustomers(); };
+
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'btn-sm btn-danger';
       delBtn.textContent = 'Remove customer';
-      delBtn.onclick = () => { confirmingCustomerId = c.id; say(''); renderCustomers(); };
-      actions.append(delBtn);
+      delBtn.onclick = () => { resettingCustomerId = null; confirmingCustomerId = c.id; say(''); renderCustomers(); };
+      actions.append(pinBtn, delBtn);
+    }
+    wrap.append(actions);
+
+    if (resettingCustomerId === c.id) {
+      const form = document.createElement('form');
+      form.className = 'panel';
+      form.style.cssText = 'width:100%;margin:8px 0 0;padding:12px';
+      const note = document.createElement('small');
+      note.className = 'muted';
+      note.textContent = `Set a new PIN for ${c.name}:`;
+      const pinIn = document.createElement('input');
+      pinIn.type = 'password';
+      pinIn.inputMode = 'numeric';
+      pinIn.pattern = '\\d{4,6}';
+      pinIn.minLength = 4;
+      pinIn.maxLength = 6;
+      pinIn.required = true;
+      pinIn.placeholder = 'New PIN (4–6 digits)';
+      pinIn.autocomplete = 'new-password';
+      pinIn.style.marginTop = '8px';
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.margin = '8px 0 0';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'submit';
+      saveBtn.className = 'btn-sm';
+      saveBtn.textContent = 'Save PIN';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn-sm btn-secondary';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.onclick = () => { resettingCustomerId = null; say(''); renderCustomers(); };
+      row.append(saveBtn, cancelBtn);
+      form.append(note, pinIn, row);
+      form.onsubmit = async e => {
+        e.preventDefault();
+        saveBtn.disabled = true;
+        try {
+          await api('resetCustomerPin', { adminSession, slug: activeShop.slug, customerId: c.id, newPin: pinIn.value });
+          resettingCustomerId = null;
+          await openShop(activeShop.slug, true, false);
+          say(`PIN updated for "${c.name}".`);
+        } catch (err) {
+          if (err.message === 'Please log in again.') signOut('Please log in again.');
+          else { saveBtn.disabled = false; say(err.message); }
+        }
+      };
+      wrap.append(form);
     }
 
-    return buildCustomerCard(c, activeShop, day, actions);
+    return buildCustomerCard(c, activeShop, day, wrap);
   });
   $('customersList').replaceChildren(...rows);
 }
@@ -761,6 +817,7 @@ function showShopView(shop, customers, resetFilters = true) {
   activeShop = shop;
   activeCustomers = customers;
   confirmingCustomerId = null;
+  resettingCustomerId = null;
   const stamps = isStamps(shop);
   document.title = `${shop.name} · Admin dashboard`;
   $('shopSwatch').style.background = shop.color;

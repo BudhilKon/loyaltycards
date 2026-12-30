@@ -37,7 +37,7 @@ export function filterAndSortCustomers(customers, shop, opts) {
   const minP = opts.minPoints !== '' && opts.minPoints != null ? Number(opts.minPoints) : null;
   const maxP = opts.maxPoints !== '' && opts.maxPoints != null ? Number(opts.maxPoints) : null;
   const filtered = customers.filter(c => {
-    if (q && !c.name.toLowerCase().includes(q) && !(c.phone ?? '').toLowerCase().includes(q)) return false;
+    if (q && !c.name.toLowerCase().includes(q) && !(c.phone ?? '').toLowerCase().includes(q) && !(c.email ?? '').toLowerCase().includes(q)) return false;
     if (opts.progress === 'ready' && c.points < goal) return false;
     if (opts.progress === 'almost' && !isAlmostReady(c, shop)) return false;
     if (opts.progress === 'building' && (c.points <= 0 || c.points >= goal || isAlmostReady(c, shop))) return false;
@@ -220,12 +220,14 @@ export function buildCustomerCard(c, shop, dayFn, extraEl = null) {
   fill.style.width = `${Math.min(100, Math.round((c.points / target) * 100))}%`;
   fill.style.background = full ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
   bar.append(fill);
+  const email = document.createElement('small');
+  email.textContent = `Email: ${c.email || 'not provided'}`;
   const phone = document.createElement('small');
   phone.textContent = `Phone: ${c.phone || 'not provided'}`;
   const info = document.createElement('small');
   const lastLabel = stamps ? 'Last stamp' : 'Last earned';
   info.textContent = `${lastLabel}: ${dayFn(c.lastPoints)} · Joined: ${dayFn(c.joined)} · Redeemed: ${c.redeemed}`;
-  li.append(head, bar, phone, info);
+  li.append(head, bar, email, phone, info);
   if (extraEl) li.append(extraEl);
   return li;
 }

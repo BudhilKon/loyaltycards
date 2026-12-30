@@ -3,13 +3,23 @@
 <img class="hero" id="heroImg" hidden alt="">
 <h1 id="title">Loyalty card</h1><p id="reward"></p>
 <div class="reward-tiers" id="rewardsList" hidden></div>
-<form id="f"><label for="name">Your Full Name</label><input id="name" required maxlength="60" autocomplete="name">
-<label for="phone">Your Phone number</label>
-<div class="phone-row">
-  <select id="countryCode" aria-label="Country calling code"></select>
-  <input id="phone" type="tel" required maxlength="20" autocomplete="tel-national" placeholder="Phone number">
-</div>
-<p id="privacy">We store your name, phone number, rewards balance and visit dates. Shop staff can see them.</p><button>Get my card</button></form>
+<form id="f">
+  <p class="muted" style="border:1px solid #333;border-radius:10px;padding:10px 12px;background:#161616;margin:10px 0 6px">Please enter the phone number and email address registered with this outlet.</p>
+  <label for="name">Your Full Name</label>
+  <input id="name" required maxlength="60" autocomplete="name">
+  <label for="email">Your Email address</label>
+  <input id="email" type="email" required maxlength="100" autocomplete="email" placeholder="you@example.com">
+  <label for="phone">Your Phone number</label>
+  <div class="phone-row">
+    <select id="countryCode" aria-label="Country calling code"></select>
+    <input id="phone" type="tel" required maxlength="20" autocomplete="tel-national" placeholder="Phone number">
+  </div>
+  <label for="pin">Create a security PIN (4–6 digits)</label>
+  <input id="pin" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" required autocomplete="new-password" placeholder="4–6 digit PIN">
+  <small class="muted" style="display:block;margin-top:4px">Use your full name and this PIN on the home page to see all shops you’ve joined.</small>
+  <p id="privacy" class="muted">We store your name, email, phone number, security PIN (encrypted), rewards balance and visit dates. Shop staff can see your contact details and reset your PIN in person.</p>
+  <button>Get my card</button>
+</form>
 <script type="module">
 import { $, say, api, isStamps, shopRewardsSummary, shopRewards, renderRewardsTierList } from '/app.js';
 import { COUNTRY_CODES } from '/countries.js';
@@ -41,7 +51,7 @@ api('shop', { slug }).then(({ shop }) => {
   } else {
     $('heroImg').hidden = true;
   }
-  $('privacy').textContent = `We store your name, phone number, ${stamps ? 'stamps' : 'points'} and visit dates. Shop staff can see them.`;
+  $('privacy').textContent = `We store your name, email, phone number, security PIN (encrypted), ${stamps ? 'stamps' : 'points'} and visit dates. Shop staff can see your contact details and reset your PIN in person.`;
   if (!stamps && shopRewards(shop).length > 1) {
     renderRewardsTierList($('rewardsList'), shop);
     $('rewardsList').hidden = false;
@@ -52,7 +62,13 @@ $('f').onsubmit = async e => {
   try {
     const raw = $('phone').value.trim();
     const phone = raw.startsWith('+') ? raw : `${codeEl.value} ${raw}`;
-    const { token } = await api('join', { slug, name: $('name').value, phone });
+    const { token } = await api('join', {
+      slug,
+      name: $('name').value,
+      email: $('email').value,
+      phone,
+      pin: $('pin').value
+    });
     try { localStorage.setItem(key, token); } catch {}
     location.href = `/card.html#${token}`;
   } catch (err) { say(err.message); e.submitter.disabled = false; }
