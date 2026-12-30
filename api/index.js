@@ -198,6 +198,21 @@ const actions = {
       throw e;
     }
   },
+  async listShops() {
+    const shops = await db('GET', 'shops?select=slug,name,reward,goal,program_type,rewards,logo_path,color&order=name.asc&limit=1000');
+    return {
+      shops: shops.map(s => ({
+        slug: s.slug,
+        name: s.name,
+        reward: s.reward,
+        goal: s.goal,
+        color: s.color,
+        programType: shopProgram(s),
+        rewards: normalizeRewards(s),
+        logoUrl: logoPublicUrl(s.logo_path)
+      }))
+    };
+  },
   async shop(b) {
     return { shop: publicShop(await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.')) };
   },

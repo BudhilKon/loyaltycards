@@ -3,19 +3,54 @@
 <nav><a href="/admin.html">Admin</a></nav>
 <main id="main">
 
-<section id="loginSection">
-  <h1 id="title">Staff login</h1>
-  <form id="login">
-    <label for="slug">Shop code</label>
-    <input id="slug" required autocapitalize="none" placeholder="e.g. demo-shop-points">
-    <label for="pin">PIN</label>
-    <input id="pin" type="password" inputmode="numeric" required autocomplete="current-password">
-    <button type="submit">Log in</button>
-  </form>
+<section id="homeSection">
+  <h1>Loyalty Cards</h1>
+  <p class="muted" style="margin-top:-6px">Choose a shop to open your card or sign in as staff.</p>
+  <input id="shopSearch" type="search" placeholder="Search shops" aria-label="Search shops" style="margin-top:8px">
+  <div id="homeShopsList" style="margin-top:10px"></div>
   <aside id="aboutPanel" class="about-panel" hidden>
     <h2>About developer</h2>
     <p id="aboutText"></p>
   </aside>
+</section>
+
+<section id="choiceSection" hidden>
+  <button type="button" id="backHome" class="btn-link">← All shops</button>
+  <div style="text-align:center;margin:14px 0 8px">
+    <img id="choiceLogo" class="hero" hidden alt="">
+    <div class="shop-head" style="justify-content:center">
+      <h1 id="choiceTitle" style="margin:0"></h1>
+      <span id="choiceTypeBadge" class="badge"></span>
+    </div>
+    <p id="choiceMeta" class="muted"></p>
+  </div>
+  <div class="choice-grid">
+    <button type="button" id="chooseCustomer">Customer</button>
+    <button type="button" id="chooseStaff" class="btn-secondary">Staff</button>
+  </div>
+</section>
+
+<section id="customerScanSection" hidden>
+  <button type="button" id="backToChoiceFromCust" class="btn-link">← Back</button>
+  <h1 id="custScanTitle" style="margin-top:8px">Scan shop QR code</h1>
+  <p class="muted">You don’t have a card for this shop on this device yet. Scan the QR code at the till to join and get your card.</p>
+  <button type="button" id="startCustScan">Open camera scanner</button>
+  <button type="button" id="stopCustScan" class="btn-secondary" hidden>Stop camera</button>
+  <video id="custVideo" playsinline muted hidden></video>
+</section>
+
+<section id="loginSection" hidden>
+  <button type="button" id="backToChoiceFromStaff" class="btn-link">← Back</button>
+  <div style="margin:10px 0 8px">
+    <img id="loginLogo" class="logo-preview" hidden alt="" style="margin-bottom:10px">
+    <h1 id="title" style="margin:0">Staff login</h1>
+    <p id="loginMeta" class="muted"></p>
+  </div>
+  <form id="login">
+    <label for="pin">Staff PIN</label>
+    <input id="pin" type="password" inputmode="numeric" required autocomplete="current-password" placeholder="6-digit PIN">
+    <button type="submit">Log in</button>
+  </form>
 </section>
 
 <section id="dashboard" hidden>
@@ -243,7 +278,8 @@
 <script type="module">
 import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels, readImageAsDataUrl } from '/app.js';
 
-let session = null, token = null, stream = null, shop = null, customers = [], editDrafts = [], pendingLogo = null;
+let session = null, token = null, stream = null, custStream = null, shop = null, customers = [], editDrafts = [], pendingLogo = null;
+let allShops = [], selectedShop = null;
 
 const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
 const dayUtc = d => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -335,6 +371,174 @@ function resetAllFilters() {
   $('fMaxPoints').value = '';
   show();
 }
+
+function stopCust() {
+  custStream?.getTracks().forEach(t => t.stop());
+  custStream = null;
+  $('custVideo').hidden = true;
+  $('stopCustScan').hidden = true;
+}
+
+function showPublicScreen(which) {
+  stop();
+  stopCust();
+  $('homeSection').hidden = which !== 'home';
+  $('choiceSection').hidden = which !== 'choice';
+  $('customerScanSection').hidden = which !== 'custScan';
+  $('loginSection').hidden = which !== 'login';
+  $('dashboard').hidden = which !== 'dashboard';
+  $('logout').hidden = which !== 'dashboard';
+  document.body.classList.toggle('has-signout', which === 'dashboard');
+  $('main').classList.toggle('wide', which === 'dashboard');
+  if (which === 'home') document.title = 'Loyalty Cards';
+}
+
+function renderHomeShops() {
+  const q = $('shopSearch').value.trim().toLowerCase();
+  const filtered = allShops.filter(s => !q || s.name.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q));
+  if (!filtered.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.style.textAlign = 'center';
+    empty.textContent = allShops.length ? 'No shops match your search.' : 'No shops added yet.';
+    $('homeShopsList').replaceChildren(empty);
+    return;
+  }
+  const buttons = filtered.map(s => {
+    const stamps = isStamps(s);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'shop-pick';
+    if (s.logoUrl) {
+      const img = document.createElement('img');
+      img.className = 'shop-thumb';
+      img.src = s.logoUrl;
+      img.alt = '';
+      btn.append(img);
+    } else {
+      const sw = document.createElement('span');
+      sw.className = 'swatch';
+      sw.style.background = s.color;
+      btn.append(sw);
+    }
+    const info = document.createElement('span');
+    info.className = 'shop-pick-info';
+    const name = document.createElement('strong');
+    name.textContent = s.name;
+    const sub = document.createElement('small');
+    sub.textContent = shopRewardsSummary(s);
+    info.append(name, sub);
+    const badge = document.createElement('span');
+    badge.className = `badge ${stamps ? 'badge-stamps' : 'badge-points'}`;
+    badge.textContent = stamps ? 'Stamps' : 'Points';
+    btn.append(info, badge);
+    btn.onclick = () => openChoice(s);
+    return btn;
+  });
+  $('homeShopsList').replaceChildren(...buttons);
+}
+
+function openChoice(s) {
+  selectedShop = s;
+  const stamps = isStamps(s);
+  document.title = s.name;
+  $('choiceTitle').textContent = s.name;
+  $('choiceMeta').textContent = shopRewardsSummary(s);
+  $('choiceTypeBadge').textContent = stamps ? 'Stamps' : 'Points';
+  $('choiceTypeBadge').className = `badge ${stamps ? 'badge-stamps' : 'badge-points'}`;
+  if (s.logoUrl) {
+    $('choiceLogo').src = s.logoUrl;
+    $('choiceLogo').alt = `${s.name} logo`;
+    $('choiceLogo').hidden = false;
+  } else {
+    $('choiceLogo').hidden = true;
+  }
+  say('');
+  showPublicScreen('choice');
+}
+
+async function startCustScanner() {
+  stopCust();
+  try {
+    custStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    $('custVideo').hidden = false;
+    $('stopCustScan').hidden = false;
+    $('custVideo').srcObject = custStream;
+    await $('custVideo').play();
+    say('Point your camera at the shop’s sign-up QR code.');
+    custTick();
+  } catch { say('Allow camera access, then try again.'); }
+}
+
+function custTick() {
+  if (!custStream) return;
+  const v = $('custVideo'), c = $('canvas');
+  if (v.videoWidth) {
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0);
+    const hit = jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    if (hit?.data) {
+      let target = null;
+      try {
+        const u = new URL(hit.data, location.origin);
+        if (u.origin === location.origin && (u.pathname === '/join.html' || u.pathname === '/card.html')) {
+          target = `${u.pathname}${u.search}${u.hash}`;
+        }
+      } catch {}
+      if (target) {
+        stopCust();
+        location.href = target;
+        return;
+      }
+      say('That QR code is not a valid shop sign-up code.');
+    }
+  }
+  requestAnimationFrame(custTick);
+}
+
+$('shopSearch').oninput = renderHomeShops;
+$('backHome').onclick = () => { selectedShop = null; say(''); showPublicScreen('home'); };
+$('backToChoiceFromCust').onclick = () => openChoice(selectedShop);
+$('backToChoiceFromStaff').onclick = () => openChoice(selectedShop);
+$('startCustScan').onclick = startCustScanner;
+$('stopCustScan').onclick = () => { stopCust(); say(''); };
+
+$('chooseCustomer').onclick = async () => {
+  if (!selectedShop) return;
+  const key = `card:${selectedShop.slug}`;
+  let saved = null;
+  try { saved = localStorage.getItem(key); } catch {}
+  if (saved) {
+    say('Opening your card…');
+    try {
+      await api('card', { token: saved });
+      location.href = `/card.html#${saved}`;
+      return;
+    } catch {
+      try { localStorage.removeItem(key); } catch {}
+    }
+  }
+  $('custScanTitle').textContent = `Join ${selectedShop.name}`;
+  say('');
+  showPublicScreen('custScan');
+  startCustScanner();
+};
+
+$('chooseStaff').onclick = () => {
+  if (!selectedShop) return;
+  $('title').textContent = selectedShop.name;
+  $('loginMeta').textContent = 'Enter your staff PIN to open the dashboard.';
+  if (selectedShop.logoUrl) {
+    $('loginLogo').src = selectedShop.logoUrl;
+    $('loginLogo').hidden = false;
+  } else {
+    $('loginLogo').hidden = true;
+  }
+  $('pin').value = '';
+  say('');
+  showPublicScreen('login');
+  $('pin').focus();
+};
 
 function stop() {
   stream?.getTracks().forEach(t => t.stop());
@@ -475,10 +679,7 @@ async function load(keepMsg = false) {
       renderRewardsTierList($('shopRewardsList'), shop);
     }
     if (!shop.canUpdateRewards) closeRewardEditor();
-    $('loginSection').hidden = true;
-    $('dashboard').hidden = false;
-    $('logout').hidden = false;
-    document.body.classList.add('has-signout');
+    showPublicScreen('dashboard');
     show();
     if (!keepMsg) say('');
   } catch (err) {
@@ -489,10 +690,12 @@ async function load(keepMsg = false) {
 
 $('login').onsubmit = async e => {
   e.preventDefault();
+  if (!selectedShop) return;
   say('Logging in…');
   try {
-    session = (await api('login', { slug: $('slug').value.trim().toLowerCase(), pin: $('pin').value })).session;
+    session = (await api('login', { slug: selectedShop.slug, pin: $('pin').value })).session;
     try { sessionStorage.setItem('staff', session); } catch {}
+    $('pin').value = '';
     say('');
     await load();
   } catch (err) { say(err.message); }
@@ -704,13 +907,27 @@ $('editRewardsForm').onsubmit = async e => {
   }
 };
 
+async function loadHome() {
+  showPublicScreen('home');
+  try {
+    const [shopsRes, aboutRes] = await Promise.all([
+      api('listShops', {}),
+      api('getAbout', {}).catch(() => ({ about: '' }))
+    ]);
+    allShops = shopsRes.shops ?? [];
+    renderHomeShops();
+    if (aboutRes.about) {
+      $('aboutText').textContent = aboutRes.about;
+      $('aboutPanel').hidden = false;
+    }
+    const pre = new URLSearchParams(location.search).get('shop');
+    const hit = pre && allShops.find(s => s.slug === pre);
+    if (hit) openChoice(hit);
+  } catch (err) { say(err.message); }
+}
+
 try { session = sessionStorage.getItem('staff'); } catch {}
 if (session) load();
-else api('getAbout', {}).then(r => {
-  if (r.about) {
-    $('aboutText').textContent = r.about;
-    $('aboutPanel').hidden = false;
-  }
-}).catch(() => {});
+else loadHome();
 </script>
 </body></html>

@@ -89,6 +89,13 @@ textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #555;font:i
 .about-panel{max-width:420px;margin:32px auto 8px;padding:14px 16px;border:1px solid #2b2b2b;border-radius:12px;background:#161616;text-align:center}
 .about-panel h2{margin:0 0 6px;font-size:.82rem;text-transform:uppercase;letter-spacing:.08em;color:#888;font-weight:600}
 .about-panel p{margin:0;font-size:.9rem;color:#ccc;white-space:pre-wrap;word-break:break-word}
+button.shop-pick{width:100%;margin:8px 0;padding:12px 14px;border:1px solid #333;border-radius:12px;background:#181818;color:#f4f4f4;display:flex;align-items:center;gap:12px;text-align:left;font-weight:500}
+button.shop-pick:hover{background:#222;border-color:#555}
+.shop-pick-info{min-width:0;flex:1}
+.shop-pick-info small{display:block;color:#aaa;margin-top:2px;font-weight:400}
+.choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.choice-grid button{margin-top:0;padding:18px 12px;font-size:1.05rem}
+@media(max-width:380px){.choice-grid{grid-template-columns:1fr}}
 img.hero,video{width:100%;border-radius:12px;margin-top:10px}
 img.hero{width:auto;max-width:100%;max-height:220px;height:auto;margin:0 auto 12px;display:block}
 .qr{background:#fff;padding:16px;border-radius:12px;width:220px;margin:12px auto}

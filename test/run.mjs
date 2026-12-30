@@ -194,7 +194,15 @@ assert.equal(tables.customers.length, 0);
 for (let i = 0; i < 5; i++) await call('login', { slug: 'stp-shop', pin: '000000' });
 assert.equal((await call('login', { slug: 'stp-shop', pin: '123456' })).status, 429);
 
-// 6. About developer setting (public read, admin-only write)
+// 6. Public shop directory (never exposes sensitive fields)
+const pubList = await call('listShops', {});
+assert.equal(pubList.status, 200);
+assert.equal(pubList.shops.length, 1);
+assert.equal(pubList.shops[0].slug, 'stp-shop');
+assert.ok(!JSON.stringify(pubList).includes('pin_hash'));
+assert.ok(!JSON.stringify(pubList).includes('rewards_updated_at'));
+
+// 7. About developer setting (public read, admin-only write)
 assert.equal((await call('getAbout', {})).about, '');
 assert.equal((await call('updateAbout', { about: 'Nope' })).status, 401);
 assert.equal((await call('updateAbout', { adminSession: stpSession, about: 'Nope' })).status, 401);
