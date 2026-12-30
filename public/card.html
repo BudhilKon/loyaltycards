@@ -4,6 +4,10 @@
 <h1 id="title">Loading…</h1><p id="sub"></p><div class="dots" id="dots"></div><div class="qr" id="qr"></div>
 <a class="btn" id="wallet" hidden>Add to Google Wallet</a>
 <p>No Google Wallet? Bookmark this page or add it to your home screen.</p>
+<script>
+  window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { $, say, api, dots } from '/app.js';
