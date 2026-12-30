@@ -15,6 +15,7 @@ create table customers (
   shop_id uuid not null references shops(id) on delete cascade,
   token text unique not null,
   name text not null,
+  phone text,
   stamps int not null default 0,
   redeemed int not null default 0,
   last_stamp_at timestamptz not null default '1970-01-01',

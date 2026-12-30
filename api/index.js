@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from '../lib/db.js';
-import { same, hashPin, checkPin, makeSession, readSession } from '../lib/auth.js';
+import { same, hashPin, checkPin, makeSession, readSession, makeAdminSession, readAdminSession } from '../lib/auth.js';
 import { walletReady, saveUrl, updatePass } from '../lib/wallet.js';
 
 const COOLDOWN_MIN = 10;
@@ -11,15 +11,44 @@ const text = (v, max, label) => {
   return s;
 };
 const slugOk = v => /^[a-z0-9-]{2,30}$/.test(v ?? '') ? v : fail(400, 'Shop code: 2-30 lowercase letters, numbers or dashes.');
+const uuidOk = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v ?? '') ? v : fail(400, 'Invalid customer ID.');
 const tokenOk = v => /^[A-Za-z0-9_-]{32}$/.test(v ?? '') ? v : fail(400, 'That is not one of our cards.');
+const phoneOk = v => {
+  const s = String(v ?? '').trim();
+  const digits = s.replace(/\D/g, '');
+  if (!s || s.length > 25 || !/^[+\d\s().-]+$/.test(s) || digits.length < 7 || digits.length > 15) {
+    fail(400, 'Enter a valid phone number.');
+  }
+  return s;
+};
 const publicShop = s => ({ slug: s.slug, name: s.name, reward: s.reward, goal: s.goal, color: s.color });
 const publicCard = c => ({ name: c.name, stamps: c.stamps, redeemed: c.redeemed });
+const formatCustomer = c => ({
+  name: c.name, phone: c.phone ?? null, stamps: c.stamps, redeemed: c.redeemed, joined: c.created_at,
+  lastStamp: Date.parse(c.last_stamp_at) > 0 ? c.last_stamp_at : null
+});
 const one = async path => (await db('GET', path))[0];
 
+function requireAdmin(b) {
+  if (b.adminSession !== undefined && b.adminSession !== null && b.adminSession !== '') {
+    if (readAdminSession(b.adminSession)) return;
+    fail(401, 'Please log in again.');
+  }
+  if (b.adminCode !== undefined && b.adminCode !== '' && same(b.adminCode, process.env.ADMIN_CODE)) return;
+  if (b.adminCode === undefined) fail(401, 'Please log in again.');
+  fail(403, 'Wrong admin code.');
+}
+
 async function staffCard(body) {
-  const shopId = readSession(body.session) ?? fail(401, 'Please log in again.');
-  const shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
-  const customer = await one(`customers?token=eq.${tokenOk(body.token)}&shop_id=eq.${shopId}`)
+  let shop;
+  if (body.adminSession !== undefined && body.adminSession !== null && body.adminSession !== '') {
+    if (!readAdminSession(body.adminSession)) fail(401, 'Please log in again.');
+    shop = await one(`shops?slug=eq.${slugOk(body.slug)}`) ?? fail(404, 'Shop not found.');
+  } else {
+    const shopId = readSession(body.session) ?? fail(401, 'Please log in again.');
+    shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
+  }
+  const customer = await one(`customers?token=eq.${tokenOk(body.token)}&shop_id=eq.${shop.id}`)
     ?? fail(404, 'This card does not belong to your shop.');
   return { shop, customer };
 }
@@ -38,8 +67,52 @@ async function result(shop, customer) {
 }
 
 const actions = {
+  async adminLogin(b) {
+    if (!b.adminCode || !same(b.adminCode, process.env.ADMIN_CODE)) fail(403, 'Wrong admin code.');
+    return { adminSession: makeAdminSession() };
+  },
+  async adminShops(b) {
+    requireAdmin(b);
+    const shops = await db('GET', 'shops?select=id,slug,name,reward,goal,color,created_at&order=created_at.desc&limit=1000');
+    const customers = await db('GET', 'customers?select=shop_id,stamps,redeemed&limit=10000');
+    const stats = new Map();
+    for (const c of customers) {
+      const cur = stats.get(c.shop_id) ?? { customerCount: 0, totalStamps: 0, totalRedeemed: 0 };
+      cur.customerCount += 1;
+      cur.totalStamps += c.stamps;
+      cur.totalRedeemed += c.redeemed;
+      stats.set(c.shop_id, cur);
+    }
+    return {
+      shops: shops.map(s => ({
+        ...publicShop(s),
+        created: s.created_at,
+        ...(stats.get(s.id) ?? { customerCount: 0, totalStamps: 0, totalRedeemed: 0 })
+      }))
+    };
+  },
+  async adminCustomers(b) {
+    requireAdmin(b);
+    const shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
+    const rows = await db('GET', `customers?shop_id=eq.${shop.id}&select=id,name,phone,stamps,redeemed,last_stamp_at,created_at&order=created_at.desc&limit=1000`);
+    return { shop: publicShop(shop), customers: rows.map(c => ({ id: c.id, ...formatCustomer(c) })) };
+  },
+  async deleteCustomer(b) {
+    requireAdmin(b);
+    const shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
+    const [deleted] = await db('DELETE', `customers?id=eq.${uuidOk(b.customerId)}&shop_id=eq.${shop.id}`);
+    if (!deleted) fail(404, 'Customer not found.');
+    return { deleted: deleted.id };
+  },
+  async deleteShop(b) {
+    requireAdmin(b);
+    if (!b.adminCode || !same(b.adminCode, process.env.ADMIN_CODE)) fail(403, 'Enter the correct admin code to remove this shop.');
+    const [deleted] = await db('DELETE', `shops?slug=eq.${slugOk(b.slug)}`);
+    if (!deleted) fail(404, 'Shop not found.');
+    return { deleted: deleted.slug };
+  },
   async createShop(b) {
-    if (!same(b.adminCode, process.env.ADMIN_CODE)) fail(403, 'Wrong admin code.');
+    requireAdmin(b);
     const pin = /^\d{6}$/.test(b.pin) ? b.pin : fail(400, 'The staff PIN must be 6 digits.');
     const goal = Number(b.goal);
     if (!Number.isInteger(goal) || goal < 2 || goal > 30) fail(400, 'Stamps needed: 2 to 30.');
@@ -57,7 +130,12 @@ const actions = {
   async join(b) {
     const shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
     const token = crypto.randomBytes(24).toString('base64url');
-    await db('POST', 'customers', { shop_id: shop.id, token, name: text(b.name, 30, 'name') });
+    await db('POST', 'customers', {
+      shop_id: shop.id,
+      token,
+      name: text(b.name, 60, 'full name'),
+      phone: phoneOk(b.phone)
+    });
     return { token };
   },
   async card(b, origin) {
@@ -80,11 +158,17 @@ const actions = {
   async customers(b) {
     const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
     const shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
-    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=name,stamps,redeemed,last_stamp_at,created_at&order=created_at.desc&limit=1000`);
-    return { shop: publicShop(shop), customers: rows.map(c => ({
-      name: c.name, stamps: c.stamps, redeemed: c.redeemed, joined: c.created_at,
-      lastStamp: Date.parse(c.last_stamp_at) > 0 ? c.last_stamp_at : null
-    })) };
+    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=name,phone,stamps,redeemed,last_stamp_at,created_at&order=created_at.desc&limit=1000`);
+    return { shop: publicShop(shop), customers: rows.map(formatCustomer) };
+  },
+  async lookup(b) {
+    const { shop, customer } = await staffCard(b);
+    const waitMs = COOLDOWN_MIN * 60e3 - (Date.now() - new Date(customer.last_stamp_at));
+    return {
+      shop: publicShop(shop),
+      card: publicCard(customer),
+      cooldownMinutes: waitMs > 0 ? Math.ceil(waitMs / 60e3) : 0
+    };
   },
   async stamp(b) {
     const { shop, customer } = await staffCard(b);

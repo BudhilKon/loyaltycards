@@ -2,10 +2,28 @@
 <title>Get your stamp card</title><link rel="stylesheet" href="/style.css"></head><body><main>
 <img class="hero" src="/hero.png" alt="Scissors cutting hair">
 <h1 id="title">Stamp card</h1><p id="reward"></p>
-<form id="f"><label for="name">Your first name</label><input id="name" required maxlength="30" autocomplete="given-name">
-<p>We store your name, stamps and visit dates. Shop staff can see them.</p><button>Get my card</button></form>
+<form id="f"><label for="name">Your Full Name</label><input id="name" required maxlength="60" autocomplete="name">
+<label for="phone">Your Phone number</label>
+<div class="phone-row">
+  <select id="countryCode" aria-label="Country calling code"></select>
+  <input id="phone" type="tel" required maxlength="20" autocomplete="tel-national" placeholder="Phone number">
+</div>
+<p>We store your name, phone number, stamps and visit dates. Shop staff can see them.</p><button>Get my card</button></form>
 <script type="module">
 import { $, say, api } from '/app.js';
+import { COUNTRY_CODES } from '/countries.js';
+
+const region = (navigator.language?.split('-')[1] ?? '').toUpperCase();
+const defaultIso = COUNTRY_CODES.some(([iso]) => iso === region) ? region : 'GB';
+const codeEl = $('countryCode');
+codeEl.replaceChildren(...COUNTRY_CODES.map(([iso, name, dial]) => {
+  const opt = document.createElement('option');
+  opt.value = dial;
+  opt.textContent = `${name} (${dial})`;
+  if (iso === defaultIso) opt.selected = true;
+  return opt;
+}));
+
 const slug = new URLSearchParams(location.search).get('shop');
 const key = `card:${slug}`;
 let saved; try { saved = localStorage.getItem(key); } catch {}
@@ -17,7 +35,9 @@ api('shop', { slug }).then(({ shop }) => {
 $('f').onsubmit = async e => {
   e.preventDefault(); e.submitter.disabled = true;
   try {
-    const { token } = await api('join', { slug, name: $('name').value });
+    const raw = $('phone').value.trim();
+    const phone = raw.startsWith('+') ? raw : `${codeEl.value} ${raw}`;
+    const { token } = await api('join', { slug, name: $('name').value, phone });
     try { localStorage.setItem(key, token); } catch {}
     location.href = `/card.html#${token}`;
   } catch (err) { say(err.message); e.submitter.disabled = false; }

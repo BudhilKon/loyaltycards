@@ -1,30 +1,733 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Admin: add a shop</title><link rel="stylesheet" href="/style.css"></head><body><main>
-<p><a href="/">← Staff login</a></p>
-<h1>Add a shop</h1>
-<form id="f">
-<label for="adminCode">Admin code (only you know this)</label><input id="adminCode" type="password" required>
-<label for="name">Shop name</label><input id="name" required maxlength="40">
-<label for="slug">Shop code (e.g. the-loft)</label><input id="slug" required pattern="[a-z0-9\-]{2,30}">
-<label for="reward">Reward</label><input id="reward" required maxlength="60" value="Free haircut">
-<label for="goal">Stamps needed</label><input id="goal" type="number" min="2" max="30" value="10" required>
-<label for="color">Card colour</label><input id="color" type="color" value="#111111">
-<label for="pin">Staff PIN (6 digits)</label><input id="pin" inputmode="numeric" pattern="\d{6}" required>
-<button>Create shop</button></form>
-<div id="done" hidden><h2>Shop created</h2><p>Print this QR code for the till:</p><div class="qr" id="qr"></div>
-<p><a id="join"></a></p><p><a href="/">Staff login</a></p></div>
+<title>Admin panel</title><link rel="stylesheet" href="/style.css"></head><body>
+<nav class="between"><a href="/">← Staff login</a></nav>
+<main class="wide">
+
+<section id="auth">
+  <h1>Admin panel</h1>
+  <form id="adminLoginForm">
+    <p class="muted">Enter the admin code to view all shops, add or remove shops, and open any shop’s full dashboard.</p>
+    <label for="adminCode">Admin code</label>
+    <input id="adminCode" type="password" required autocomplete="current-password">
+    <button type="submit">Log in</button>
+  </form>
+</section>
+
+<section id="dashboard" hidden>
+  <div class="row-between">
+    <h1>Admin dashboard</h1>
+    <div class="row" style="margin:0">
+      <button type="button" id="toggleCreate" class="btn-sm">+ Add shop</button>
+      <button type="button" id="refreshShops" class="btn-sm btn-secondary">Refresh</button>
+    </div>
+  </div>
+  <p id="adminTotals" class="muted"></p>
+
+  <div id="createSection" class="panel" hidden>
+    <div class="row-between">
+      <h2 style="margin:0">Add a shop</h2>
+      <button type="button" id="cancelCreate" class="btn-sm btn-secondary">Cancel</button>
+    </div>
+    <form id="createForm">
+      <label for="name">Shop name</label><input id="name" required maxlength="40">
+      <label for="slug">Shop code (e.g. the-loft)</label><input id="slug" required autocapitalize="none" pattern="[a-z0-9\-]{2,30}">
+      <label for="reward">Reward</label><input id="reward" required maxlength="60" value="Free haircut">
+      <label for="goal">Stamps needed</label><input id="goal" type="number" min="2" max="30" value="10" required>
+      <label for="color">Card colour</label><input id="color" type="color" value="#111111">
+      <label for="pin">Staff PIN (6 digits)</label><input id="pin" inputmode="numeric" pattern="\d{6}" required>
+      <button type="submit">Create shop</button>
+    </form>
+  </div>
+
+  <div id="createdCard" class="panel" hidden>
+    <h2 style="margin:0 0 6px">Shop created</h2>
+    <p class="muted">Print this QR code for the till:</p>
+    <div class="qr" id="createdQr"></div>
+    <p style="text-align:center;margin:8px 0 0"><a id="createdJoin"></a></p>
+  </div>
+
+  <ul id="shopsList"></ul>
+</section>
+
+<section id="shopView" hidden>
+  <button type="button" id="backToShops" class="btn-link">← All shops</button>
+  <div class="row-between" style="margin-top:6px">
+    <div>
+      <div class="shop-head">
+        <span class="swatch" id="shopSwatch"></span>
+        <h1 id="shopTitle" style="margin:0"></h1>
+        <span class="badge" id="shopBadge"></span>
+      </div>
+      <p id="shopMeta" class="muted"></p>
+    </div>
+    <button type="button" id="refreshShop" class="btn-sm btn-secondary">Refresh</button>
+  </div>
+
+  <div class="stats-grid" aria-label="Shop summary">
+    <div class="stat-card"><strong id="statCustomers">0</strong><span>Customers</span></div>
+    <div class="stat-card" id="statReadyCard"><strong id="statReady">0</strong><span>Rewards ready</span></div>
+    <div class="stat-card"><strong id="statStamps">0</strong><span>Active stamps</span></div>
+    <div class="stat-card"><strong id="statRedeemed">0</strong><span>Redeemed</span></div>
+  </div>
+
+  <div class="panel" aria-label="Stamp progress chart">
+    <div class="row-between">
+      <h2 style="margin:0">Stamp progress breakdown</h2>
+      <span class="muted" id="chartAvg" style="margin:0"></span>
+    </div>
+    <div id="chartBody"></div>
+  </div>
+
+  <div class="panel">
+    <div class="row-between">
+      <h2 style="margin:0">Scan customer card</h2>
+      <button type="button" id="stopScan" class="btn-sm btn-secondary" hidden>Stop camera</button>
+    </div>
+    <button type="button" id="scan">Scan a card</button>
+    <video id="video" playsinline muted hidden></video>
+
+    <div id="found" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid #333">
+      <div class="row-between">
+        <h2 id="who" style="margin:0"></h2>
+        <span id="foundBadge" class="pill-ready" hidden>Reward ready</span>
+      </div>
+      <p id="foundStatus" class="muted"></p>
+      <div class="dots" id="dots"></div>
+      <div class="row" style="margin:8px 0 0">
+        <button type="button" id="stamp" class="btn-sm">Add stamp</button>
+        <button type="button" id="redeem" class="btn-sm btn-secondary">Redeem reward</button>
+        <button type="button" id="clearFound" class="btn-sm btn-secondary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin:0 0 4px">Customer sign-up</h2>
+    <p class="muted">Share this link or show the QR code at the till so new customers can join.</p>
+    <div class="row" style="margin:10px 0 0">
+      <a id="shopJoin" class="btn-inline">Open sign-up page</a>
+      <button type="button" id="copyJoin" class="btn-sm btn-secondary">Copy link</button>
+      <button type="button" id="toggleQr" class="btn-sm btn-secondary">Show QR code</button>
+    </div>
+    <div id="shopQrPanel" hidden style="margin-top:12px">
+      <div class="qr" id="shopQr"></div>
+    </div>
+  </div>
+
+  <div class="row-between" style="margin-top:18px">
+    <h2 style="margin:0">Customers</h2>
+    <span id="shownCount" class="muted"></span>
+  </div>
+  <div class="filters" role="group" aria-label="Quick filters">
+    <button type="button" id="filterAll" class="active">All</button>
+    <button type="button" id="filterReady">Reward ready</button>
+    <button type="button" id="filterAlmost">Almost ready</button>
+    <button type="button" id="filterToday">Stamped today</button>
+  </div>
+  <input id="search" type="search" placeholder="Search by name or phone" aria-label="Search by name or phone">
+  <div class="sort-bar">
+    <select id="sort" aria-label="Sort customers">
+      <option value="newest">Sort: Newest joined</option>
+      <option value="oldest">Sort: Oldest joined</option>
+      <option value="closest">Sort: Closest to reward</option>
+      <option value="stamps_desc">Sort: Most stamps</option>
+      <option value="stamps_asc">Sort: Fewest stamps</option>
+      <option value="redeemed_desc">Sort: Most redeemed</option>
+      <option value="stamped_desc">Sort: Recently stamped</option>
+      <option value="stamped_asc">Sort: Least recently stamped</option>
+      <option value="name_asc">Sort: Name (A–Z)</option>
+      <option value="name_desc">Sort: Name (Z–A)</option>
+    </select>
+    <button type="button" id="toggleFilters" class="btn-sm btn-secondary">Filters</button>
+    <button type="button" id="resetFilters" class="btn-sm btn-secondary" hidden>Reset</button>
+  </div>
+  <div id="filtersPanel" class="panel" hidden style="margin:8px 0 12px">
+    <div class="filter-grid">
+      <div>
+        <label for="fProgress">Card progress</label>
+        <select id="fProgress">
+          <option value="any">Any progress</option>
+          <option value="ready">Reward ready</option>
+          <option value="almost">Almost ready (1–2 left)</option>
+          <option value="building">In progress</option>
+          <option value="empty">Empty card (0 stamps)</option>
+        </select>
+      </div>
+      <div>
+        <label for="fRedeemed">Rewards redeemed</label>
+        <select id="fRedeemed">
+          <option value="any">Any</option>
+          <option value="yes">Has redeemed (1+)</option>
+          <option value="no">Never redeemed (0)</option>
+        </select>
+      </div>
+      <div>
+        <label for="fLastStamp">Last stamp</label>
+        <select id="fLastStamp">
+          <option value="any">Any time</option>
+          <option value="today">Today</option>
+          <option value="7d">Last 7 days</option>
+          <option value="30d">Last 30 days</option>
+          <option value="inactive">Inactive (30+ days or never)</option>
+          <option value="never">Never stamped</option>
+        </select>
+      </div>
+      <div>
+        <label for="fJoined">Joined date</label>
+        <select id="fJoined">
+          <option value="any">Any time</option>
+          <option value="today">Today</option>
+          <option value="7d">Last 7 days</option>
+          <option value="30d">Last 30 days</option>
+        </select>
+      </div>
+      <div class="filter-span">
+        <label for="fMinStamps">Stamps range</label>
+        <div class="range-pair">
+          <input id="fMinStamps" type="number" min="0" placeholder="Min" aria-label="Minimum stamps">
+          <input id="fMaxStamps" type="number" min="0" placeholder="Max" aria-label="Maximum stamps">
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul id="customersList"></ul>
+</section>
+
+<canvas id="canvas" hidden></canvas>
+<p id="msg" role="status"></p>
+</main>
+<button type="button" id="signOut" class="signout-fixed" hidden>Sign out</button>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { $, say, api } from '/app.js';
-$('f').onsubmit = async e => {
-  e.preventDefault(); say('Saving…');
+import { $, say, api, dots, isToday, isAlmostReady, filterAndSortCustomers, renderProgressChart, buildCustomerCard } from '/app.js';
+
+const ADMIN_KEY = 'adminSession';
+
+let adminSession = null;
+let shops = [];
+let confirmingSlug = null;
+let confirmingCustomerId = null;
+let activeShop = null;
+let activeCustomers = [];
+let createdSlug = null;
+let scanToken = null;
+let stream = null;
+
+const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const save = (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch {} };
+const read = k => { try { return sessionStorage.getItem(k); } catch { return null; } };
+
+function stop() {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  $('video').hidden = true;
+  $('stopScan').hidden = true;
+}
+
+function renderQr(el, slug) {
+  const url = `${location.origin}/join.html?shop=${slug}`;
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  el.innerHTML = q.createSvgTag({ scalable: true });
+  return url;
+}
+
+function setScreen(screen) {
+  $('auth').hidden = screen !== 'auth';
+  $('dashboard').hidden = screen !== 'dashboard';
+  $('shopView').hidden = screen !== 'shop';
+  const signedIn = screen !== 'auth';
+  $('signOut').hidden = !signedIn;
+  document.body.classList.toggle('has-signout', signedIn);
+  if (screen !== 'shop') stop();
+}
+
+function signOut(message = '') {
+  stop();
+  adminSession = null;
+  shops = [];
+  confirmingSlug = null;
+  confirmingCustomerId = null;
+  activeShop = null;
+  activeCustomers = [];
+  createdSlug = null;
+  scanToken = null;
+  save(ADMIN_KEY, null);
+  $('createSection').hidden = true;
+  $('createdCard').hidden = true;
+  $('shopQrPanel').hidden = true;
+  $('found').hidden = true;
+  $('toggleQr').textContent = 'Show QR code';
+  document.title = 'Admin panel';
+  resetFilterInputs();
+  setScreen('auth');
+  say(message);
+}
+
+function filterState() {
+  return {
+    query: $('search').value,
+    sort: $('sort').value,
+    progress: $('fProgress').value,
+    redeemed: $('fRedeemed').value,
+    lastStamp: $('fLastStamp').value,
+    joined: $('fJoined').value,
+    minStamps: $('fMinStamps').value,
+    maxStamps: $('fMaxStamps').value
+  };
+}
+
+function activeFilterCount(opts) {
+  let n = 0;
+  if (opts.progress !== 'any') n++;
+  if (opts.redeemed !== 'any') n++;
+  if (opts.lastStamp !== 'any') n++;
+  if (opts.joined !== 'any') n++;
+  if (opts.minStamps !== '') n++;
+  if (opts.maxStamps !== '') n++;
+  return n;
+}
+
+function resetFilterInputs() {
+  $('search').value = '';
+  $('sort').value = 'newest';
+  $('fProgress').value = 'any';
+  $('fRedeemed').value = 'any';
+  $('fLastStamp').value = 'any';
+  $('fJoined').value = 'any';
+  $('fMinStamps').value = '';
+  $('fMaxStamps').value = '';
+}
+
+function renderCard(card, cooldownMinutes = 0) {
+  const full = card.stamps >= activeShop.goal;
+  $('who').textContent = `${card.name}: ${card.stamps}/${activeShop.goal}`;
+  $('foundBadge').hidden = !full;
+  if (full) $('foundStatus').textContent = `Ready to redeem: ${activeShop.reward}.`;
+  else if (cooldownMinutes > 0) $('foundStatus').textContent = `Already stamped recently. Next stamp in ~${cooldownMinutes} min.`;
+  else $('foundStatus').textContent = `${activeShop.goal - card.stamps} more stamp${activeShop.goal - card.stamps === 1 ? '' : 's'} until ${activeShop.reward}.`;
+  dots($('dots'), card.stamps, activeShop.goal);
+  $('stamp').disabled = full || cooldownMinutes > 0;
+  $('redeem').disabled = !full;
+  $('redeem').classList.toggle('btn-ready', full);
+  $('redeem').classList.toggle('btn-secondary', !full);
+  $('found').hidden = false;
+}
+
+function renderShops() {
+  const totalCustomers = shops.reduce((n, s) => n + s.customerCount, 0);
+  const totalStamps = shops.reduce((n, s) => n + s.totalStamps, 0);
+  const totalRedeemed = shops.reduce((n, s) => n + s.totalRedeemed, 0);
+  $('adminTotals').textContent = `${plural(shops.length, 'shop')} · ${plural(totalCustomers, 'customer')} · ${plural(totalStamps, 'stamp')} · ${totalRedeemed} redeemed`;
+
+  if (!shops.length) {
+    const empty = document.createElement('li');
+    empty.className = 'muted';
+    empty.textContent = 'No shops yet. Click “+ Add shop” to create your first one.';
+    $('shopsList').replaceChildren(empty);
+    return;
+  }
+
+  let focusInput = null;
+  const items = shops.map(shop => {
+    const li = document.createElement('li');
+    li.className = 'shop-card';
+
+    const head = document.createElement('div');
+    head.className = 'shop-head';
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = shop.color;
+    const title = document.createElement('strong');
+    title.textContent = shop.name;
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = shop.slug;
+    head.append(swatch, title, badge);
+
+    const meta = document.createElement('small');
+    meta.textContent = `${shop.goal} stamps = ${shop.reward}`;
+    const stats = document.createElement('small');
+    stats.textContent = `${plural(shop.customerCount, 'customer')} · ${plural(shop.totalStamps, 'stamp')} · ${shop.totalRedeemed} redeemed · Created ${day(shop.created)}`;
+
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    actions.style.margin = '4px 0 0';
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'btn-sm';
+    openBtn.textContent = 'Open dashboard';
+    openBtn.onclick = () => openShop(shop.slug);
+    actions.append(openBtn);
+
+    if (confirmingSlug === shop.slug) {
+      li.append(head, meta, stats, actions);
+
+      const confirmForm = document.createElement('form');
+      confirmForm.className = 'confirm-box';
+
+      const prompt = document.createElement('small');
+      prompt.textContent = `Enter admin code to permanently remove “${shop.name}” and its ${plural(shop.customerCount, 'customer')}:`;
+
+      const codeInput = document.createElement('input');
+      codeInput.type = 'password';
+      codeInput.placeholder = 'Admin code';
+      codeInput.required = true;
+      codeInput.autocomplete = 'off';
+      codeInput.setAttribute('aria-label', `Admin code to remove ${shop.name}`);
+      focusInput = codeInput;
+
+      const errMsg = document.createElement('small');
+      errMsg.className = 'confirm-err';
+      errMsg.setAttribute('role', 'alert');
+
+      const confirmRow = document.createElement('div');
+      confirmRow.className = 'row';
+      confirmRow.style.margin = '8px 0 0';
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'submit';
+      confirmBtn.className = 'btn-sm btn-danger-solid';
+      confirmBtn.textContent = 'Confirm remove';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn-sm btn-secondary';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.onclick = () => { confirmingSlug = null; say(''); renderShops(); };
+
+      confirmRow.append(confirmBtn, cancelBtn);
+      confirmForm.append(prompt, codeInput, errMsg, confirmRow);
+      confirmForm.onsubmit = async e => {
+        e.preventDefault();
+        confirmBtn.disabled = true;
+        errMsg.textContent = '';
+        await removeShop(shop, codeInput.value, errMsg, codeInput, confirmBtn);
+      };
+      li.append(confirmForm);
+    } else {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-sm btn-danger';
+      delBtn.textContent = 'Remove';
+      delBtn.onclick = () => { confirmingSlug = shop.slug; say(''); renderShops(); };
+      actions.append(delBtn);
+      li.append(head, meta, stats, actions);
+    }
+
+    return li;
+  });
+
+  $('shopsList').replaceChildren(...items);
+  if (focusInput) focusInput.focus();
+}
+
+function renderCustomers() {
+  const sum = k => activeCustomers.reduce((n, c) => n + c[k], 0);
+  const readyCount = activeCustomers.filter(c => c.stamps >= activeShop.goal).length;
+  const almostCount = activeCustomers.filter(c => isAlmostReady(c, activeShop.goal)).length;
+  const todayCount = activeCustomers.filter(c => isToday(c.lastStamp)).length;
+
+  $('statCustomers').textContent = activeCustomers.length;
+  $('statReady').textContent = readyCount;
+  $('statReadyCard').classList.toggle('highlight', readyCount > 0);
+  $('statStamps').textContent = sum('stamps');
+  $('statRedeemed').textContent = sum('redeemed');
+
+  const opts = filterState();
+  const fCount = activeFilterCount(opts);
+  const isDefaultAll = fCount === 0 && !opts.query.trim();
+  $('filterAll').textContent = `All (${activeCustomers.length})`;
+  $('filterReady').textContent = `Reward ready (${readyCount})`;
+  $('filterAlmost').textContent = `Almost ready (${almostCount})`;
+  $('filterToday').textContent = `Stamped today (${todayCount})`;
+  $('filterAll').classList.toggle('active', isDefaultAll);
+  $('filterReady').classList.toggle('active', opts.progress === 'ready' && fCount === 1);
+  $('filterAlmost').classList.toggle('active', opts.progress === 'almost' && fCount === 1);
+  $('filterToday').classList.toggle('active', opts.lastStamp === 'today' && fCount === 1);
+
+  $('toggleFilters').textContent = fCount > 0 ? `Filters (${fCount})` : 'Filters';
+  $('resetFilters').hidden = fCount === 0 && !opts.query.trim() && opts.sort === 'newest';
+  renderProgressChart($('chartBody'), $('chartAvg'), activeCustomers, activeShop, opts.progress, next => {
+    $('fProgress').value = next;
+    renderCustomers();
+  });
+
+  const filtered = filterAndSortCustomers(activeCustomers, activeShop.goal, opts);
+  $('shownCount').textContent = (filtered.length === activeCustomers.length && opts.sort === 'newest') ? '' : `Showing ${filtered.length} of ${activeCustomers.length}`;
+
+  if (!filtered.length) {
+    const empty = document.createElement('li');
+    empty.className = 'muted';
+    empty.textContent = activeCustomers.length ? 'No customers match that filter or search.' : 'No customers have signed up yet.';
+    $('customersList').replaceChildren(empty);
+    return;
+  }
+
+  const rows = filtered.map(c => {
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    actions.style.margin = '4px 0 0';
+
+    if (confirmingCustomerId === c.id) {
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'btn-sm btn-danger-solid';
+      confirmBtn.textContent = 'Confirm remove';
+      confirmBtn.onclick = () => removeCustomer(c, confirmBtn);
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn-sm btn-secondary';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.onclick = () => { confirmingCustomerId = null; say(''); renderCustomers(); };
+
+      actions.append(confirmBtn, cancelBtn);
+    } else {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-sm btn-danger';
+      delBtn.textContent = 'Remove customer';
+      delBtn.onclick = () => { confirmingCustomerId = c.id; say(''); renderCustomers(); };
+      actions.append(delBtn);
+    }
+
+    return buildCustomerCard(c, activeShop, day, actions);
+  });
+  $('customersList').replaceChildren(...rows);
+}
+
+function showShopView(shop, customers, resetFilters = true) {
+  activeShop = shop;
+  activeCustomers = customers;
+  confirmingCustomerId = null;
+  document.title = `${shop.name} · Admin dashboard`;
+  $('shopSwatch').style.background = shop.color;
+  $('shopTitle').textContent = shop.name;
+  $('shopBadge').textContent = shop.slug;
+  $('shopMeta').textContent = `${shop.goal} stamps = ${shop.reward}`;
+  $('shopJoin').href = `/join.html?shop=${shop.slug}`;
+  $('fMinStamps').max = shop.goal;
+  $('fMaxStamps').max = shop.goal;
+  $('fProgress').options[1].textContent = `Reward ready (${shop.goal}/${shop.goal})`;
+  $('fProgress').options[2].textContent = shop.goal <= 2 ? 'Almost ready (1 left)' : 'Almost ready (1–2 left)';
+  $('fProgress').options[3].textContent = shop.goal > 3 ? `In progress (1–${shop.goal - 3})` : 'In progress';
+  if (resetFilters) {
+    $('shopQrPanel').hidden = true;
+    $('toggleQr').textContent = 'Show QR code';
+    $('filtersPanel').hidden = true;
+    $('found').hidden = true;
+    scanToken = null;
+    resetFilterInputs();
+  }
+  renderCustomers();
+  setScreen('shop');
+}
+
+async function loadShops(keepMsg = false) {
   try {
-    const data = Object.fromEntries(['adminCode','name','slug','reward','goal','color','pin'].map(k => [k, $(k).value]));
-    const { shop } = await api('createShop', data);
-    const url = `${location.origin}/join.html?shop=${shop.slug}`;
-    const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ scalable: true });
-    $('join').href = url; $('join').textContent = url; $('done').hidden = false; say('');
+    const r = await api('adminShops', { adminSession });
+    shops = r.shops;
+    confirmingSlug = null;
+    document.title = 'Admin panel';
+    renderShops();
+    setScreen('dashboard');
+    if (!keepMsg) say('');
+  } catch (err) {
+    if (err.message === 'Please log in again.') signOut('Please log in again.');
+    else say(err.message);
+  }
+}
+
+async function openShop(slug, keepMsg = false, resetFilters = true) {
+  if (!keepMsg) say('Loading dashboard…');
+  try {
+    const r = await api('adminCustomers', { adminSession, slug });
+    showShopView(r.shop, r.customers, resetFilters);
+    if (!keepMsg) say('');
+  } catch (err) {
+    if (err.message === 'Please log in again.') signOut('Please log in again.');
+    else say(err.message);
+  }
+}
+
+async function removeShop(shop, adminCode, errMsg, codeInput, confirmBtn) {
+  say(`Removing ${shop.name}…`);
+  try {
+    await api('deleteShop', { adminSession, adminCode, slug: shop.slug });
+    confirmingSlug = null;
+    if (createdSlug === shop.slug) {
+      $('createdCard').hidden = true;
+      createdSlug = null;
+    }
+    await loadShops(true);
+    say(`Removed "${shop.name}".`);
+  } catch (err) {
+    if (err.message === 'Please log in again.') {
+      signOut('Please log in again.');
+      return;
+    }
+    errMsg.textContent = err.message;
+    codeInput.value = '';
+    codeInput.focus();
+    confirmBtn.disabled = false;
+    say('');
+  }
+}
+
+async function removeCustomer(customer, confirmBtn) {
+  confirmBtn.disabled = true;
+  say(`Removing ${customer.name}…`);
+  try {
+    await api('deleteCustomer', { adminSession, slug: activeShop.slug, customerId: customer.id });
+    confirmingCustomerId = null;
+    await openShop(activeShop.slug, true, false);
+    say(`Removed "${customer.name}".`);
+  } catch (err) {
+    if (err.message === 'Please log in again.') signOut('Please log in again.');
+    else { confirmBtn.disabled = false; say(err.message); }
+  }
+}
+
+$('signOut').onclick = () => signOut('');
+
+$('adminLoginForm').onsubmit = async e => {
+  e.preventDefault();
+  say('Logging in…');
+  try {
+    const r = await api('adminLogin', { adminCode: $('adminCode').value });
+    adminSession = r.adminSession;
+    save(ADMIN_KEY, adminSession);
+    $('adminCode').value = '';
+    await loadShops();
   } catch (err) { say(err.message); }
 };
+
+$('toggleCreate').onclick = () => {
+  const opening = $('createSection').hidden;
+  $('createSection').hidden = !opening;
+  if (opening) $('name').focus();
+};
+$('cancelCreate').onclick = () => {
+  $('createSection').hidden = true;
+  $('createForm').reset();
+  say('');
+};
+$('refreshShops').onclick = () => loadShops();
+
+$('createForm').onsubmit = async e => {
+  e.preventDefault();
+  say('Saving…');
+  try {
+    const data = Object.fromEntries(['name','slug','reward','goal','color','pin'].map(k => [k, $(k).value]));
+    data.slug = data.slug.trim().toLowerCase();
+    const { shop } = await api('createShop', { adminSession, ...data });
+    const url = renderQr($('createdQr'), shop.slug);
+    createdSlug = shop.slug;
+    $('createdJoin').href = url;
+    $('createdJoin').textContent = url;
+    $('createdCard').hidden = false;
+    $('createSection').hidden = true;
+    $('createForm').reset();
+    await loadShops(true);
+    say(`Created "${shop.name}".`);
+  } catch (err) {
+    if (err.message === 'Please log in again.') signOut('Please log in again.');
+    else say(err.message);
+  }
+};
+
+$('backToShops').onclick = () => loadShops();
+$('refreshShop').onclick = () => openShop(activeShop.slug, false, false);
+$('search').oninput = renderCustomers;
+for (const id of ['sort', 'fProgress', 'fRedeemed', 'fLastStamp', 'fJoined']) $(id).onchange = renderCustomers;
+for (const id of ['fMinStamps', 'fMaxStamps']) $(id).oninput = renderCustomers;
+$('toggleFilters').onclick = () => { $('filtersPanel').hidden = !$('filtersPanel').hidden; };
+$('resetFilters').onclick = () => { resetFilterInputs(); renderCustomers(); };
+function applyQuick(progress, lastStamp) {
+  $('fProgress').value = progress;
+  $('fRedeemed').value = 'any';
+  $('fLastStamp').value = lastStamp;
+  $('fJoined').value = 'any';
+  $('fMinStamps').value = '';
+  $('fMaxStamps').value = '';
+  renderCustomers();
+}
+$('filterAll').onclick = () => applyQuick('any', 'any');
+$('filterReady').onclick = () => applyQuick('ready', 'any');
+$('filterAlmost').onclick = () => applyQuick('almost', 'any');
+$('filterToday').onclick = () => applyQuick('any', 'today');
+
+$('copyJoin').onclick = async () => {
+  const url = `${location.origin}/join.html?shop=${activeShop.slug}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    $('copyJoin').textContent = 'Copied!';
+    setTimeout(() => { $('copyJoin').textContent = 'Copy link'; }, 1800);
+  } catch { say(url); }
+};
+$('toggleQr').onclick = () => {
+  const show = $('shopQrPanel').hidden;
+  if (show && activeShop) renderQr($('shopQr'), activeShop.slug);
+  $('shopQrPanel').hidden = !show;
+  $('toggleQr').textContent = show ? 'Hide QR code' : 'Show QR code';
+};
+
+$('stopScan').onclick = () => { stop(); say(''); };
+$('clearFound').onclick = () => { $('found').hidden = true; scanToken = null; say(''); };
+$('scan').onclick = async () => {
+  stop(); $('found').hidden = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    $('video').hidden = false;
+    $('stopScan').hidden = false;
+    $('video').srcObject = stream;
+    await $('video').play();
+    say('Point at the customer’s QR code.');
+    tick();
+  } catch { say('Allow camera access, then try again.'); }
+};
+async function tick() {
+  if (!stream) return;
+  const v = $('video'), c = $('canvas');
+  if (v.videoWidth) {
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0);
+    const hit = jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    if (hit?.data) {
+      scanToken = hit.data;
+      stop();
+      say('Looking up card…');
+      try {
+        const r = await api('lookup', { adminSession, slug: activeShop.slug, token: scanToken });
+        renderCard(r.card, r.cooldownMinutes);
+        say('');
+      } catch (err) {
+        if (err.message === 'Please log in again.') signOut('Please log in again.');
+        else say(err.message);
+      }
+      return;
+    }
+  }
+  requestAnimationFrame(tick);
+}
+for (const action of ['stamp', 'redeem']) $(action).onclick = async () => {
+  try {
+    const { card, warning } = await api(action, { adminSession, slug: activeShop.slug, token: scanToken });
+    renderCard(card, action === 'stamp' ? 10 : 0);
+    say(warning ?? (action === 'stamp' ? 'Stamp added.' : 'Reward redeemed.'));
+    await openShop(activeShop.slug, true, false);
+  } catch (err) {
+    if (err.message === 'Please log in again.') signOut('Please log in again.');
+    else say(err.message);
+  }
+};
+
+adminSession = read(ADMIN_KEY);
+if (adminSession) loadShops();
+else setScreen('auth');
 </script>
-<p id="msg" role="status"></p></main></body></html>
+</body></html>
