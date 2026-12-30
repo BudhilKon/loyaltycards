@@ -44,8 +44,33 @@
   </div>
 
   <div class="panel" id="shopRewardsPanel" hidden>
-    <h2 style="margin:0 0 6px">Rewards menu</h2>
+    <div class="row-between">
+      <h2 style="margin:0" id="shopRewardsHeading">Rewards menu</h2>
+      <button type="button" id="editRewardsBtn" class="btn-sm btn-secondary">Edit rewards</button>
+    </div>
+    <p id="rewardLimitNote" class="muted"></p>
     <div class="reward-tiers" id="shopRewardsList"></div>
+    <p id="stampRewardSummary" class="muted" hidden style="margin:6px 0 0"></p>
+    <form id="editRewardsForm" hidden style="margin-top:12px;padding-top:12px;border-top:1px solid #333">
+      <div id="editStampFields" hidden>
+        <label for="editStampReward">Reward</label>
+        <input id="editStampReward" maxlength="60">
+        <label for="editStampGoal">Stamps needed</label>
+        <input id="editStampGoal" type="number" min="2" max="30">
+      </div>
+      <div id="editPointsFields" hidden>
+        <div class="row-between">
+          <label style="margin:0">Rewards (name &amp; points cost)</label>
+          <button type="button" id="editAddRewardRow" class="btn-sm btn-secondary">+ Add reward</button>
+        </div>
+        <div id="editRewardRows"></div>
+      </div>
+      <p class="muted" style="margin:8px 0 0">Note: Rewards can only be updated once every 30 days.</p>
+      <div class="row" style="margin:10px 0 0">
+        <button type="submit" id="saveRewardsBtn" class="btn-sm">Save rewards</button>
+        <button type="button" id="cancelEditRewards" class="btn-sm btn-secondary">Cancel</button>
+      </div>
+    </form>
   </div>
 
   <div class="panel">
@@ -194,9 +219,67 @@
 <script type="module">
 import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels } from '/app.js';
 
-let session = null, token = null, stream = null, shop = null, customers = [];
+let session = null, token = null, stream = null, shop = null, customers = [], editDrafts = [];
 
 const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
+const dayUtc = d => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+
+function renderEditRewardRows() {
+  const rows = editDrafts.map((draft, i) => {
+    const row = document.createElement('div');
+    row.className = 'reward-builder-row';
+    const nameIn = document.createElement('input');
+    nameIn.placeholder = `Reward ${i + 1} name`;
+    nameIn.maxLength = 60;
+    nameIn.required = true;
+    nameIn.value = draft.name;
+    nameIn.oninput = () => { editDrafts[i].name = nameIn.value; };
+    const costIn = document.createElement('input');
+    costIn.type = 'number';
+    costIn.min = '1';
+    costIn.max = '100000';
+    costIn.placeholder = 'Pts';
+    costIn.required = true;
+    costIn.value = draft.cost;
+    costIn.oninput = () => { editDrafts[i].cost = costIn.value; };
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'btn-sm btn-danger';
+    rmBtn.textContent = '×';
+    rmBtn.title = 'Remove reward';
+    rmBtn.setAttribute('aria-label', `Remove reward ${i + 1}`);
+    rmBtn.disabled = editDrafts.length <= 1;
+    rmBtn.onclick = () => { editDrafts.splice(i, 1); renderEditRewardRows(); };
+    row.append(nameIn, costIn, rmBtn);
+    return row;
+  });
+  $('editRewardRows').replaceChildren(...rows);
+  $('editAddRewardRow').disabled = editDrafts.length >= 10;
+}
+
+function openRewardEditor() {
+  if (!shop.canUpdateRewards) return;
+  const stamps = isStamps(shop);
+  $('editStampFields').hidden = !stamps;
+  $('editPointsFields').hidden = stamps;
+  $('editStampReward').required = stamps;
+  $('editStampGoal').required = stamps;
+  if (stamps) {
+    $('editStampReward').value = shop.reward;
+    $('editStampGoal').value = shop.goal;
+    $('editRewardRows').replaceChildren();
+  } else {
+    editDrafts = shopRewards(shop).map(r => ({ id: r.id, name: r.name, cost: String(r.cost) }));
+    renderEditRewardRows();
+  }
+  $('editRewardsForm').hidden = false;
+  $('editRewardsBtn').hidden = true;
+}
+
+function closeRewardEditor() {
+  $('editRewardsForm').hidden = true;
+  $('editRewardsBtn').hidden = false;
+}
 const filterState = () => ({
   query: $('search').value,
   sort: $('sort').value,
@@ -342,12 +425,24 @@ async function load(keepMsg = false) {
     $('shopMeta').textContent = shopRewardsSummary(shop);
     $('join').href = `/join.html?shop=${shop.slug}`;
     applyDashboardLabels(shop);
-    if (!stamps) {
-      renderRewardsTierList($('shopRewardsList'), shop);
-      $('shopRewardsPanel').hidden = false;
+    $('shopRewardsPanel').hidden = false;
+    $('shopRewardsHeading').textContent = stamps ? 'Reward settings' : 'Rewards menu';
+    $('editRewardsBtn').textContent = stamps ? 'Edit reward' : 'Edit rewards';
+    $('editRewardsBtn').disabled = !shop.canUpdateRewards;
+    $('editRewardsBtn').setAttribute('aria-disabled', String(!shop.canUpdateRewards));
+    $('rewardLimitNote').textContent = shop.canUpdateRewards
+      ? 'You can update rewards once per month.'
+      : `Updated on ${dayUtc(shop.rewardsUpdatedAt)} · Next update available on ${dayUtc(shop.nextRewardUpdateAt)} (once per month).`;
+    if (stamps) {
+      $('shopRewardsList').hidden = true;
+      $('stampRewardSummary').textContent = shopRewardsSummary(shop);
+      $('stampRewardSummary').hidden = false;
     } else {
-      $('shopRewardsPanel').hidden = true;
+      $('shopRewardsList').hidden = false;
+      $('stampRewardSummary').hidden = true;
+      renderRewardsTierList($('shopRewardsList'), shop);
     }
+    if (!shop.canUpdateRewards) closeRewardEditor();
     $('loginSection').hidden = true;
     $('dashboard').hidden = false;
     $('logout').hidden = false;
@@ -497,6 +592,35 @@ async function redeemReward(rewardId) {
 }
 
 $('redeemStamp').onclick = () => redeemReward();
+$('editRewardsBtn').onclick = openRewardEditor;
+$('cancelEditRewards').onclick = closeRewardEditor;
+$('editAddRewardRow').onclick = () => {
+  if (editDrafts.length < 10) { editDrafts.push({ name: '', cost: '' }); renderEditRewardRows(); }
+};
+$('editRewardsForm').onsubmit = async e => {
+  e.preventDefault();
+  $('saveRewardsBtn').disabled = true;
+  say('Saving rewards…');
+  try {
+    const payload = { session };
+    if (isStamps(shop)) {
+      payload.reward = $('editStampReward').value;
+      payload.goal = Number($('editStampGoal').value);
+    } else {
+      payload.rewards = editDrafts.map(r => ({ id: r.id, name: r.name, cost: Number(r.cost) }));
+    }
+    const r = await api('updateRewards', payload);
+    shop = r.shop;
+    closeRewardEditor();
+    await load(true);
+    say(`Rewards updated. Next update available on ${dayUtc(shop.nextRewardUpdateAt)}.`);
+  } catch (err) {
+    if (err.message === 'Please log in again.') loggedOut();
+    else say(err.message);
+  } finally {
+    $('saveRewardsBtn').disabled = false;
+  }
+};
 
 try { session = sessionStorage.getItem('staff'); } catch {}
 if (session) load();

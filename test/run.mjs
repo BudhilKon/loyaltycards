@@ -4,10 +4,13 @@ import crypto from 'node:crypto';
 Object.assign(process.env, { SUPABASE_URL: 'http://db/rest/v1/', SUPABASE_SERVICE_KEY: 'k', SESSION_SECRET: 's'.repeat(32), ADMIN_CODE: 'admin' });
 const tables = { shops: [], customers: [] };
 const epoch = new Date(0).toISOString();
-const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [] }, customers: { points: 0, redeemed: 0, last_points_at: epoch } };
+const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [], rewards_updated_at: null }, customers: { points: 0, redeemed: 0, last_points_at: epoch } };
 globalThis.fetch = async (url, { method, body }) => {
   const u = new URL(url), name = u.pathname.split('/').pop();
-  const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit'].includes(k)).every(([k, v]) => String(r[k]) === v.slice(3));
+  const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit'].includes(k)).every(([k, v]) => {
+    if (v === 'is.null') return r[k] == null;
+    return String(r[k]) === v.slice(3);
+  });
   let rows = tables[name].filter(match);
   if (method === 'POST') { const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...defaults[name], ...JSON.parse(body) }; tables[name].push(row); rows = [row]; }
   if (method === 'PATCH') rows.forEach(r => Object.assign(r, JSON.parse(body)));
@@ -112,6 +115,35 @@ const stpCust = (await call('adminCustomers', { adminSession, slug: 'stp-shop' }
 assert.equal((await call('deleteCustomer', { adminSession: stpSession, slug: 'stp-shop', customerId: stpCust.id })).status, 401);
 assert.equal((await call('deleteCustomer', { adminSession, slug: 'pts-shop', customerId: stpCust.id })).status, 404);
 assert.equal((await call('deleteCustomer', { adminSession, slug: 'stp-shop', customerId: stpCust.id })).status, 200);
+
+// 4. Staff updateRewards once-per-month (30-day) limit + admin bypass
+const badUpd = await call('updateRewards', { session: 'bad', reward: 'X', goal: 5 });
+assert.equal(badUpd.status, 401);
+const updStp = await call('updateRewards', { session: stpSession, reward: 'Free iced coffee', goal: 6 });
+assert.equal(updStp.status, 200);
+assert.equal(updStp.shop.reward, 'Free iced coffee');
+assert.equal(updStp.shop.goal, 6);
+assert.equal(updStp.shop.canUpdateRewards, false);
+assert.ok(updStp.shop.nextRewardUpdateAt);
+// Immediate second staff update must be blocked (429)
+assert.equal((await call('updateRewards', { session: stpSession, reward: 'Cheating', goal: 2 })).status, 429);
+// Admin can still override anytime
+const adminUpd = await call('updateRewards', { adminSession, slug: 'stp-shop', reward: 'Free latte', goal: 5 });
+assert.equal(adminUpd.status, 200);
+assert.equal(adminUpd.shop.reward, 'Free latte');
+// Points shop multi-reward update + second attempt blocked
+const updPts = await call('updateRewards', {
+  session: ptsSession,
+  rewards: [{ id: beard.id, name: 'Express beard trim', cost: 40 }, { name: 'Deluxe cut', cost: 120 }]
+});
+assert.equal(updPts.status, 200);
+assert.equal(updPts.shop.goal, 40);
+assert.equal(updPts.shop.rewards.length, 2);
+assert.equal(updPts.shop.canUpdateRewards, false);
+assert.equal((await call('updateRewards', { session: ptsSession, rewards: [{ name: 'Again', cost: 30 }] })).status, 429);
+// Once 31 days pass, staff can update again!
+tables.shops.find(s => s.slug === 'stp-shop').rewards_updated_at = new Date(Date.now() - 31 * 86400e3).toISOString();
+assert.equal((await call('updateRewards', { session: stpSession, reward: 'Free cappuccino', goal: 7 })).status, 200);
 
 assert.equal((await call('deleteShop', { adminSession, slug: 'pts-shop' })).status, 403);
 assert.equal((await call('deleteShop', { adminSession, adminCode: 'admin', slug: 'pts-shop' })).status, 200);

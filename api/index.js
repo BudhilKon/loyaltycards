@@ -5,6 +5,7 @@ import { walletReady, saveUrl, updatePass } from '../lib/wallet.js';
 
 const STAMP_COOLDOWN_MIN = 10;
 const POINTS_COOLDOWN_MIN = 1;
+const REWARD_COOLDOWN_DAYS = 30;
 const MAX_POINTS_PER_AWARD = 10000;
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const text = (v, max, label) => {
@@ -37,15 +38,50 @@ const normalizeRewards = s => {
   }
   return [{ id: 'default', name: s.reward, cost: s.goal }];
 };
-const publicShop = s => ({
-  slug: s.slug,
-  name: s.name,
-  reward: s.reward,
-  goal: s.goal,
-  color: s.color,
-  programType: shopProgram(s),
-  rewards: normalizeRewards(s)
-});
+const nextRewardUpdate = s => {
+  if (!s.rewards_updated_at) return null;
+  const unlockMs = Date.parse(s.rewards_updated_at) + REWARD_COOLDOWN_DAYS * 86400e3;
+  return unlockMs > Date.now() ? new Date(unlockMs).toISOString() : null;
+};
+const fmtDate = iso => new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+function parseRewardConfig(programType, b) {
+  if (programType === 'stamps') {
+    const goal = Number(b.goal);
+    if (!Number.isInteger(goal) || goal < 2 || goal > 30) fail(400, 'Stamps needed: 2 to 30.');
+    return { reward: text(b.reward, 60, 'reward'), goal, rewards: [] };
+  }
+  if (Array.isArray(b.rewards)) {
+    if (b.rewards.length < 1 || b.rewards.length > 10) fail(400, 'Add 1 to 10 rewards.');
+    const rewards = b.rewards.map((r, i) => {
+      const cost = Number(r?.cost);
+      if (!Number.isInteger(cost) || cost < 1 || cost > 100000) {
+        fail(400, `Reward ${i + 1}: points must be 1 to 100,000.`);
+      }
+      const id = typeof r?.id === 'string' && /^[a-z0-9_-]{1,24}$/i.test(r.id) ? r.id : crypto.randomBytes(4).toString('hex');
+      return { id, name: text(r?.name, 60, `reward ${i + 1} name`), cost };
+    }).sort((a, b) => a.cost - b.cost);
+    return { reward: rewards[0].name, goal: rewards[0].cost, rewards };
+  }
+  const goal = Number(b.goal);
+  if (!Number.isInteger(goal) || goal < 1 || goal > 100000) fail(400, 'Points needed: 1 to 100,000.');
+  const reward = text(b.reward, 60, 'reward');
+  return { reward, goal, rewards: [{ id: crypto.randomBytes(4).toString('hex'), name: reward, cost: goal }] };
+}
+const publicShop = s => {
+  const nextAt = nextRewardUpdate(s);
+  return {
+    slug: s.slug,
+    name: s.name,
+    reward: s.reward,
+    goal: s.goal,
+    color: s.color,
+    programType: shopProgram(s),
+    rewards: normalizeRewards(s),
+    rewardsUpdatedAt: s.rewards_updated_at ?? null,
+    nextRewardUpdateAt: nextAt,
+    canUpdateRewards: !nextAt
+  };
+};
 const publicCard = c => ({ name: c.name, points: c.points, redeemed: c.redeemed });
 const formatCustomer = c => ({
   name: c.name, phone: c.phone ?? null, points: c.points, redeemed: c.redeemed, joined: c.created_at,
@@ -97,7 +133,7 @@ const actions = {
   },
   async adminShops(b) {
     requireAdmin(b);
-    const shops = await db('GET', 'shops?select=id,slug,name,reward,goal,program_type,rewards,color,created_at&order=created_at.desc&limit=1000');
+    const shops = await db('GET', 'shops?select=id,slug,name,reward,goal,program_type,rewards,rewards_updated_at,color,created_at&order=created_at.desc&limit=1000');
     const customers = await db('GET', 'customers?select=shop_id,points,redeemed&limit=10000');
     const stats = new Map();
     for (const c of customers) {
@@ -139,34 +175,7 @@ const actions = {
     requireAdmin(b);
     const pin = /^\d{6}$/.test(b.pin) ? b.pin : fail(400, 'The staff PIN must be 6 digits.');
     const programType = b.programType === 'stamps' ? 'stamps' : (b.programType === 'points' || b.programType === undefined ? 'points' : fail(400, 'Choose stamps or points.'));
-    let reward, goal, rewards = [];
-    if (programType === 'stamps') {
-      goal = Number(b.goal);
-      if (!Number.isInteger(goal) || goal < 2 || goal > 30) fail(400, 'Stamps needed: 2 to 30.');
-      reward = text(b.reward, 60, 'reward');
-    } else {
-      if (Array.isArray(b.rewards)) {
-        if (b.rewards.length < 1 || b.rewards.length > 10) fail(400, 'Add 1 to 10 rewards.');
-        rewards = b.rewards.map((r, i) => {
-          const cost = Number(r?.cost);
-          if (!Number.isInteger(cost) || cost < 1 || cost > 100000) {
-            fail(400, `Reward ${i + 1}: points must be 1 to 100,000.`);
-          }
-          return {
-            id: crypto.randomBytes(4).toString('hex'),
-            name: text(r?.name, 60, `reward ${i + 1} name`),
-            cost
-          };
-        }).sort((a, b) => a.cost - b.cost);
-        goal = rewards[0].cost;
-        reward = rewards[0].name;
-      } else {
-        goal = Number(b.goal);
-        if (!Number.isInteger(goal) || goal < 1 || goal > 100000) fail(400, 'Points needed: 1 to 100,000.');
-        reward = text(b.reward, 60, 'reward');
-        rewards = [{ id: crypto.randomBytes(4).toString('hex'), name: reward, cost: goal }];
-      }
-    }
+    const { reward, goal, rewards } = parseRewardConfig(programType, b);
     try {
       const [shop] = await db('POST', 'shops', {
         slug: slugOk(b.slug),
@@ -226,6 +235,31 @@ const actions = {
       card: publicCard(customer),
       cooldownMinutes: waitMs > 0 ? Math.ceil(waitMs / 60e3) : 0
     };
+  },
+  async updateRewards(b) {
+    const isAdmin = b.adminSession !== undefined && b.adminSession !== null && b.adminSession !== '';
+    let shop;
+    if (isAdmin) {
+      if (!readAdminSession(b.adminSession)) fail(401, 'Please log in again.');
+      shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
+    } else {
+      const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
+      shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
+    }
+    if (!isAdmin) {
+      const nextAt = nextRewardUpdate(shop);
+      if (nextAt) fail(429, `Rewards can only be updated once per month. Next update available on ${fmtDate(nextAt)}.`);
+    }
+    const patch = parseRewardConfig(shopProgram(shop), b);
+    if (!isAdmin) patch.rewards_updated_at = new Date().toISOString();
+    const guard = isAdmin
+      ? `shops?id=eq.${shop.id}`
+      : shop.rewards_updated_at
+        ? `shops?id=eq.${shop.id}&rewards_updated_at=eq.${encodeURIComponent(shop.rewards_updated_at)}`
+        : `shops?id=eq.${shop.id}&rewards_updated_at=is.null`;
+    const [updated] = await db('PATCH', guard, patch);
+    if (!updated) fail(409, 'Rewards were just updated. Please refresh.');
+    return { shop: publicShop(updated) };
   },
   async addPoints(b) {
     const { shop, customer } = await staffCard(b);
