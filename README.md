@@ -34,6 +34,5 @@ Points can be awarded once per minute (to prevent accidental double-scans). Rede
 
 ## Limits of this first version
 - No Apple Wallet. iPhone customers use the web card.
-- All shops share the scissors picture and the logo (`public/hero.png`, `public/logo.png`).
 - Sign-up has no bot protection.
 - Vercel's free plan is for non-commercial use only. Change plan or host before charging.

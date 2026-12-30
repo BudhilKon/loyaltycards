@@ -3,16 +3,37 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 Object.assign(process.env, { SUPABASE_URL: 'http://db/rest/v1/', SUPABASE_SERVICE_KEY: 'k', SESSION_SECRET: 's'.repeat(32), ADMIN_CODE: 'admin' });
 const tables = { shops: [], customers: [] };
+const storage = new Map();
+const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const TINY_PNG_2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 const epoch = new Date(0).toISOString();
-const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [], rewards_updated_at: null }, customers: { points: 0, redeemed: 0, last_points_at: epoch } };
+const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [], rewards_updated_at: null, logo_path: null }, customers: { points: 0, redeemed: 0, last_points_at: epoch } };
 globalThis.fetch = async (url, { method, body }) => {
-  const u = new URL(url), name = u.pathname.split('/').pop();
+  const u = new URL(url);
+  if (u.pathname.startsWith('/storage/v1/object/shop-logos/')) {
+    const key = u.pathname.slice('/storage/v1/object/shop-logos/'.length);
+    if (method === 'POST') { storage.set(key, body); return new Response(JSON.stringify({ Key: key })); }
+    if (method === 'DELETE') {
+      if (!storage.has(key)) return new Response('{}', { status: 404 });
+      storage.delete(key);
+      return new Response('{}');
+    }
+  }
+  const name = u.pathname.split('/').pop();
   const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit'].includes(k)).every(([k, v]) => {
     if (v === 'is.null') return r[k] == null;
     return String(r[k]) === v.slice(3);
   });
   let rows = tables[name].filter(match);
-  if (method === 'POST') { const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...defaults[name], ...JSON.parse(body) }; tables[name].push(row); rows = [row]; }
+  if (method === 'POST') {
+    const parsed = JSON.parse(body);
+    if (name === 'shops' && tables.shops.some(s => s.slug === parsed.slug)) {
+      return new Response(JSON.stringify({ message: 'duplicate' }), { status: 409 });
+    }
+    const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...defaults[name], ...parsed };
+    tables[name].push(row);
+    rows = [row];
+  }
   if (method === 'PATCH') rows.forEach(r => Object.assign(r, JSON.parse(body)));
   if (method === 'DELETE') {
     const ids = new Set(rows.map(r => r.id));
@@ -29,9 +50,10 @@ async function call(action, data) {
   return { status, ...json };
 }
 
-// 1. Points shop with multiple rewards
+// 1. Points shop with multiple rewards + mandatory logo upload
 const pointsShop = {
   adminCode: 'admin', name: 'Demo Points', slug: 'pts-shop', programType: 'points', color: '#2b5f8f', pin: '123456',
+  logo: TINY_PNG,
   rewards: [
     { name: 'Free haircut', cost: 100 },
     { name: 'Beard trim', cost: 50 },
@@ -39,10 +61,17 @@ const pointsShop = {
   ]
 };
 assert.equal((await call('createShop', { ...pointsShop, adminCode: 'no' })).status, 403);
+assert.equal((await call('createShop', { ...pointsShop, logo: '' })).status, 400);
+assert.equal((await call('createShop', { ...pointsShop, logo: 'data:image/svg+xml;base64,PHN2Zz4=' })).status, 400);
 assert.equal((await call('createShop', { ...pointsShop, rewards: [] })).status, 400);
 assert.equal((await call('createShop', { ...pointsShop, rewards: [{ name: 'Bad', cost: 0 }] })).status, 400);
 const ptsCreated = await call('createShop', pointsShop);
 assert.equal(ptsCreated.status, 200);
+assert.ok(ptsCreated.shop.logoUrl.includes('/storage/v1/object/public/shop-logos/pts-shop/'));
+assert.equal(storage.size, 1);
+// Duplicate slug cleans up the newly uploaded logo (zero orphan files!)
+assert.equal((await call('createShop', pointsShop)).status, 409);
+assert.equal(storage.size, 1);
 assert.equal(ptsCreated.shop.programType, 'points');
 assert.equal(ptsCreated.shop.goal, 50); // Sorted ascending: cheapest tier first
 assert.deepEqual(ptsCreated.shop.rewards.map(r => r.cost), [50, 100, 200]);
@@ -71,7 +100,7 @@ assert.equal(redBeard.card.points, 70);
 assert.equal(redBeard.card.redeemed, 2);
 
 // 2. Stamps shop
-const stampShop = { adminCode: 'admin', name: 'Demo Stamps', slug: 'stp-shop', programType: 'stamps', reward: 'Free coffee', goal: 2, color: '#8f4b2b', pin: '123456' };
+const stampShop = { adminCode: 'admin', name: 'Demo Stamps', slug: 'stp-shop', programType: 'stamps', reward: 'Free coffee', goal: 2, color: '#8f4b2b', pin: '123456', logo: TINY_PNG };
 assert.equal((await call('createShop', { ...stampShop, goal: 1 })).status, 400);
 assert.equal((await call('createShop', { ...stampShop, goal: 31 })).status, 400);
 const stpCreated = await call('createShop', stampShop);
@@ -145,9 +174,21 @@ assert.equal((await call('updateRewards', { session: ptsSession, rewards: [{ nam
 tables.shops.find(s => s.slug === 'stp-shop').rewards_updated_at = new Date(Date.now() - 31 * 86400e3).toISOString();
 assert.equal((await call('updateRewards', { session: stpSession, reward: 'Free cappuccino', goal: 7 })).status, 200);
 
+// 5. Logo update deletes old file from storage (both staff & admin), shop delete cleans up its logo
+const oldPtsLogo = ptsCreated.shop.logoUrl;
+assert.equal((await call('updateLogo', { session: 'bad', logo: TINY_PNG_2 })).status, 401);
+const staffLogoUpd = await call('updateLogo', { session: ptsSession, logo: TINY_PNG_2 });
+assert.equal(staffLogoUpd.status, 200);
+assert.notEqual(staffLogoUpd.shop.logoUrl, oldPtsLogo);
+assert.equal(storage.size, 2); // still exactly 1 logo per shop!
+const adminLogoUpd = await call('updateLogo', { adminSession, slug: 'pts-shop', logo: TINY_PNG });
+assert.equal(adminLogoUpd.status, 200);
+assert.equal(storage.size, 2); // old logo deleted!
+
 assert.equal((await call('deleteShop', { adminSession, slug: 'pts-shop' })).status, 403);
 assert.equal((await call('deleteShop', { adminSession, adminCode: 'admin', slug: 'pts-shop' })).status, 200);
 assert.equal((await call('adminShops', { adminSession })).shops.length, 1);
+assert.equal(storage.size, 1); // deleted shop's logo removed from storage!
 assert.equal(tables.customers.length, 0);
 
 for (let i = 0; i < 5; i++) await call('login', { slug: 'stp-shop', pin: '000000' });

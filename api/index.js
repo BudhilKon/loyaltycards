@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { db } from '../lib/db.js';
 import { same, hashPin, checkPin, makeSession, readSession, makeAdminSession, readAdminSession } from '../lib/auth.js';
 import { walletReady, saveUrl, updatePass } from '../lib/wallet.js';
+import { logoPublicUrl, uploadLogo, deleteLogo } from '../lib/storage.js';
 
 const STAMP_COOLDOWN_MIN = 10;
 const POINTS_COOLDOWN_MIN = 1;
@@ -79,7 +80,8 @@ const publicShop = s => {
     rewards: normalizeRewards(s),
     rewardsUpdatedAt: s.rewards_updated_at ?? null,
     nextRewardUpdateAt: nextAt,
-    canUpdateRewards: !nextAt
+    canUpdateRewards: !nextAt,
+    logoUrl: logoPublicUrl(s.logo_path)
   };
 };
 const publicCard = c => ({ name: c.name, points: c.points, redeemed: c.redeemed });
@@ -133,7 +135,7 @@ const actions = {
   },
   async adminShops(b) {
     requireAdmin(b);
-    const shops = await db('GET', 'shops?select=id,slug,name,reward,goal,program_type,rewards,rewards_updated_at,color,created_at&order=created_at.desc&limit=1000');
+    const shops = await db('GET', 'shops?select=id,slug,name,reward,goal,program_type,rewards,rewards_updated_at,logo_path,color,created_at&order=created_at.desc&limit=1000');
     const customers = await db('GET', 'customers?select=shop_id,points,redeemed&limit=10000');
     const stats = new Map();
     for (const c of customers) {
@@ -169,26 +171,36 @@ const actions = {
     if (!b.adminCode || !same(b.adminCode, process.env.ADMIN_CODE)) fail(403, 'Enter the correct admin code to remove this shop.');
     const [deleted] = await db('DELETE', `shops?slug=eq.${slugOk(b.slug)}`);
     if (!deleted) fail(404, 'Shop not found.');
+    await deleteLogo(deleted.logo_path);
     return { deleted: deleted.slug };
   },
   async createShop(b) {
     requireAdmin(b);
     const pin = /^\d{6}$/.test(b.pin) ? b.pin : fail(400, 'The staff PIN must be 6 digits.');
+    const slug = slugOk(b.slug);
+    const name = text(b.name, 40, 'shop name');
     const programType = b.programType === 'stamps' ? 'stamps' : (b.programType === 'points' || b.programType === undefined ? 'points' : fail(400, 'Choose stamps or points.'));
     const { reward, goal, rewards } = parseRewardConfig(programType, b);
+    if (!b.logo) fail(400, 'Upload a shop logo or banner image.');
+    const logoPath = await uploadLogo(slug, b.logo);
     try {
       const [shop] = await db('POST', 'shops', {
-        slug: slugOk(b.slug),
-        name: text(b.name, 40, 'shop name'),
+        slug,
+        name,
         reward,
         goal,
         program_type: programType,
         rewards,
+        logo_path: logoPath,
         color: /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : '#111111',
         pin_hash: hashPin(pin)
       });
       return { shop: publicShop(shop) };
-    } catch (e) { if (e.db === 409) fail(409, 'That shop code is taken.'); throw e; }
+    } catch (e) {
+      await deleteLogo(logoPath);
+      if (e.db === 409) fail(409, 'That shop code is taken.');
+      throw e;
+    }
   },
   async shop(b) {
     return { shop: publicShop(await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.')) };
@@ -259,6 +271,33 @@ const actions = {
         : `shops?id=eq.${shop.id}&rewards_updated_at=is.null`;
     const [updated] = await db('PATCH', guard, patch);
     if (!updated) fail(409, 'Rewards were just updated. Please refresh.');
+    return { shop: publicShop(updated) };
+  },
+  async updateLogo(b) {
+    const isAdmin = b.adminSession !== undefined && b.adminSession !== null && b.adminSession !== '';
+    let shop;
+    if (isAdmin) {
+      if (!readAdminSession(b.adminSession)) fail(401, 'Please log in again.');
+      shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
+    } else {
+      const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
+      shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
+    }
+    if (!b.logo) fail(400, 'Upload a shop logo or banner image.');
+    const oldPath = shop.logo_path;
+    const newPath = await uploadLogo(shop.slug, b.logo);
+    let updated;
+    try {
+      [updated] = await db('PATCH', `shops?id=eq.${shop.id}`, { logo_path: newPath });
+    } catch (e) {
+      await deleteLogo(newPath);
+      throw e;
+    }
+    if (!updated) {
+      await deleteLogo(newPath);
+      fail(404, 'Shop not found.');
+    }
+    if (oldPath && oldPath !== newPath) await deleteLogo(oldPath);
     return { shop: publicShop(updated) };
   },
   async addPoints(b) {

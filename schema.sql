@@ -7,6 +7,7 @@ create table shops (
   program_type text not null default 'points' check (program_type in ('stamps', 'points')),
   rewards jsonb not null default '[]'::jsonb,
   rewards_updated_at timestamptz,
+  logo_path text,
   color text not null default '#111111',
   pin_hash text not null,
   fails int not null default 0,

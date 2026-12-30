@@ -40,7 +40,7 @@
 
       <div id="stampFields" hidden>
         <label for="stampReward">Reward</label>
-        <input id="stampReward" maxlength="60" value="Free haircut">
+        <input id="stampReward" maxlength="60" placeholder="e.g. Free item">
         <label for="stampGoal">Stamps needed</label>
         <input id="stampGoal" type="number" min="2" max="30" value="8">
       </div>
@@ -52,6 +52,10 @@
         </div>
         <div id="rewardRows"></div>
       </div>
+
+      <label for="newShopLogo">Shop logo / banner (required, PNG/JPG/WebP/GIF)</label>
+      <input id="newShopLogo" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required>
+      <img id="newShopLogoPreview" class="logo-preview" hidden alt="New shop logo preview">
 
       <label for="color">Card colour</label><input id="color" type="color" value="#2b5f8f">
       <label for="pin">Staff PIN (6 digits)</label><input id="pin" inputmode="numeric" pattern="\d{6}" required>
@@ -97,6 +101,18 @@
       <span class="muted" id="chartAvg" style="margin:0"></span>
     </div>
     <div id="chartBody"></div>
+  </div>
+
+  <div class="panel" id="shopLogoPanel">
+    <h2 style="margin:0 0 4px">Shop logo / banner</h2>
+    <p class="muted">Shown on customer sign-up pages and loyalty cards. Replacing it deletes the old image from storage.</p>
+    <img id="currentLogo" class="logo-preview" hidden alt="Current shop logo">
+    <p id="noLogoNote" class="muted" hidden>No logo uploaded yet.</p>
+    <form id="logoForm" style="margin-top:8px">
+      <input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required aria-label="Upload new shop logo">
+      <img id="logoPreview" class="logo-preview" hidden alt="New logo preview">
+      <button type="submit" id="saveLogoBtn" class="btn-sm" style="margin-top:10px">Update logo</button>
+    </form>
   </div>
 
   <div class="panel" id="shopRewardsPanel" hidden>
@@ -272,7 +288,7 @@
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels } from '/app.js';
+import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels, readImageAsDataUrl } from '/app.js';
 
 const ADMIN_KEY = 'adminSession';
 
@@ -286,10 +302,12 @@ let createdSlug = null;
 let scanToken = null;
 let stream = null;
 let rewardDrafts = [
-  { name: 'Beard trim', cost: '50' },
-  { name: 'Free haircut', cost: '100' }
+  { name: 'Small reward', cost: '50' },
+  { name: 'Free item', cost: '100' }
 ];
 let editDrafts = [];
+let newShopLogoData = null;
+let pendingLogo = null;
 
 const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
 const dayUtc = d => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -535,9 +553,18 @@ function renderShops() {
 
     const head = document.createElement('div');
     head.className = 'shop-head';
-    const swatch = document.createElement('span');
-    swatch.className = 'swatch';
-    swatch.style.background = shop.color;
+    if (shop.logoUrl) {
+      const thumb = document.createElement('img');
+      thumb.className = 'shop-thumb';
+      thumb.src = shop.logoUrl;
+      thumb.alt = '';
+      head.append(thumb);
+    } else {
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.style.background = shop.color;
+      head.append(swatch);
+    }
     const title = document.createElement('strong');
     title.textContent = shop.name;
     const badge = document.createElement('span');
@@ -546,7 +573,7 @@ function renderShops() {
     const typeBadge = document.createElement('span');
     typeBadge.className = `badge ${stamps ? 'badge-stamps' : 'badge-points'}`;
     typeBadge.textContent = stamps ? 'Stamps' : 'Points';
-    head.append(swatch, title, badge, typeBadge);
+    head.append(title, badge, typeBadge);
 
     const meta = document.createElement('small');
     meta.textContent = shopRewardsSummary(shop);
@@ -715,6 +742,14 @@ function showShopView(shop, customers, resetFilters = true) {
   $('shopTypeBadge').className = `badge ${stamps ? 'badge-stamps' : 'badge-points'}`;
   $('shopMeta').textContent = shopRewardsSummary(shop);
   $('shopJoin').href = `/join.html?shop=${shop.slug}`;
+  if (shop.logoUrl) {
+    $('currentLogo').src = shop.logoUrl;
+    $('currentLogo').hidden = false;
+    $('noLogoNote').hidden = true;
+  } else {
+    $('currentLogo').hidden = true;
+    $('noLogoNote').hidden = false;
+  }
   applyDashboardLabels(shop);
   $('shopRewardsPanel').hidden = false;
   $('shopRewardsHeading').textContent = stamps ? 'Reward settings' : 'Rewards menu';
@@ -733,6 +768,9 @@ function showShopView(shop, customers, resetFilters = true) {
   }
   if (resetFilters) {
     closeRewardEditor();
+    pendingLogo = null;
+    $('logoFile').value = '';
+    $('logoPreview').hidden = true;
     $('shopQrPanel').hidden = true;
     $('toggleQr').textContent = 'Show QR code';
     $('filtersPanel').hidden = true;
@@ -842,15 +880,33 @@ $('toggleCreate').onclick = () => {
 $('cancelCreate').onclick = () => {
   $('createSection').hidden = true;
   $('createForm').reset();
-  rewardDrafts = [{ name: 'Beard trim', cost: '50' }, { name: 'Free haircut', cost: '100' }];
+  newShopLogoData = null;
+  $('newShopLogoPreview').hidden = true;
+  rewardDrafts = [{ name: 'Small reward', cost: '50' }, { name: 'Free item', cost: '100' }];
   renderRewardBuilder();
   syncCreateFields();
   say('');
 };
 $('refreshShops').onclick = () => loadShops();
+$('newShopLogo').onchange = async e => {
+  newShopLogoData = null;
+  $('newShopLogoPreview').hidden = true;
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    newShopLogoData = await readImageAsDataUrl(file);
+    $('newShopLogoPreview').src = newShopLogoData;
+    $('newShopLogoPreview').hidden = false;
+    say('');
+  } catch (err) {
+    e.target.value = '';
+    say(err.message);
+  }
+};
 
 $('createForm').onsubmit = async e => {
   e.preventDefault();
+  if (!newShopLogoData) { say('Upload a shop logo or banner image.'); return; }
   say('Saving…');
   try {
     const programType = $('programType').value;
@@ -860,7 +916,8 @@ $('createForm').onsubmit = async e => {
       name: $('name').value,
       slug: $('slug').value.trim().toLowerCase(),
       color: $('color').value,
-      pin: $('pin').value
+      pin: $('pin').value,
+      logo: newShopLogoData
     };
     if (programType === 'stamps') {
       payload.reward = $('stampReward').value;
@@ -876,7 +933,9 @@ $('createForm').onsubmit = async e => {
     $('createdCard').hidden = false;
     $('createSection').hidden = true;
     $('createForm').reset();
-    rewardDrafts = [{ name: 'Beard trim', cost: '50' }, { name: 'Free haircut', cost: '100' }];
+    newShopLogoData = null;
+    $('newShopLogoPreview').hidden = true;
+    rewardDrafts = [{ name: 'Small reward', cost: '50' }, { name: 'Free item', cost: '100' }];
     renderRewardBuilder();
     syncCreateFields();
     await loadShops(true);
@@ -1007,6 +1066,43 @@ async function redeemReward(rewardId) {
 }
 
 $('redeemStamp').onclick = () => redeemReward();
+$('logoFile').onchange = async e => {
+  pendingLogo = null;
+  $('logoPreview').hidden = true;
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    pendingLogo = await readImageAsDataUrl(file);
+    $('logoPreview').src = pendingLogo;
+    $('logoPreview').hidden = false;
+    say('');
+  } catch (err) {
+    e.target.value = '';
+    say(err.message);
+  }
+};
+$('logoForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!pendingLogo) { say('Choose an image file first.'); return; }
+  $('saveLogoBtn').disabled = true;
+  say('Uploading logo…');
+  try {
+    const r = await api('updateLogo', { adminSession, slug: activeShop.slug, logo: pendingLogo });
+    activeShop = r.shop;
+    pendingLogo = null;
+    $('logoFile').value = '';
+    $('logoPreview').hidden = true;
+    $('currentLogo').src = activeShop.logoUrl;
+    $('currentLogo').hidden = false;
+    $('noLogoNote').hidden = true;
+    say('Shop logo updated. Old image removed.');
+  } catch (err) {
+    if (err.message === 'Please log in again.') signOut('Please log in again.');
+    else say(err.message);
+  } finally {
+    $('saveLogoBtn').disabled = false;
+  }
+};
 $('editRewardsBtn').onclick = openRewardEditor;
 $('cancelEditRewards').onclick = closeRewardEditor;
 $('editAddRewardRow').onclick = () => {

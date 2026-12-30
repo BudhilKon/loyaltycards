@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Your loyalty card</title><link rel="stylesheet" href="/style.css"></head><body><main>
-<img class="hero" src="/hero.png" alt="">
+<img class="hero" id="heroImg" hidden alt="">
 <h1 id="title">Loading…</h1>
 <p id="sub" class="muted"></p>
 
@@ -36,6 +36,13 @@ async function load() {
     const { shop, card, walletUrl } = await api('card', { token });
     $('title').textContent = shop.name;
     $('sub').textContent = `${card.name} · Rewards redeemed: ${card.redeemed}`;
+    if (shop.logoUrl) {
+      $('heroImg').src = shop.logoUrl;
+      $('heroImg').alt = `${shop.name} logo`;
+      $('heroImg').hidden = false;
+    } else {
+      $('heroImg').hidden = true;
+    }
     if (isStamps(shop)) {
       document.title = `${shop.name} · Stamp card`;
       const full = card.points >= shop.goal;

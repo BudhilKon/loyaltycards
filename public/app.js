@@ -76,9 +76,42 @@ export function dots(el, n, goal) {
   el.replaceChildren(...Array.from({ length: goal }, (_, i) => {
     const d = document.createElement('div');
     d.className = i < n ? 'dot on' : 'dot';
-    d.textContent = i < n ? '✂' : '';
+    d.textContent = i < n ? '★' : '';
     return d;
   }));
+}
+export async function readImageAsDataUrl(file) {
+  if (!file) throw new Error('Choose an image file.');
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+    throw new Error('Upload a PNG, JPG, WebP, or GIF image.');
+  }
+  const rawUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read that image.'));
+    reader.readAsDataURL(file);
+  });
+  // Keep small files & GIFs intact; resize/compress large photos for fast uploads and minimal storage.
+  if (file.type === 'image/gif' || file.size <= 700 * 1024) {
+    if (file.size > 2 * 1024 * 1024) throw new Error('GIF must be under 2 MB.');
+    return rawUrl;
+  }
+  const img = await new Promise((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('Could not load that image.'));
+    i.src = rawUrl;
+  });
+  const maxDim = 1200;
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const outType = file.type === 'image/png' ? 'image/webp' : 'image/jpeg';
+  const compressed = canvas.toDataURL(outType, 0.85);
+  return compressed.length < rawUrl.length ? compressed : rawUrl;
 }
 export const isDarkColor = hex => {
   const n = parseInt(String(hex).slice(1), 16);

@@ -43,6 +43,18 @@
     <div id="chartBody"></div>
   </div>
 
+  <div class="panel" id="shopLogoPanel">
+    <h2 style="margin:0 0 4px">Shop logo / banner</h2>
+    <p class="muted">Shown at the top of your customer sign-up page and loyalty cards. You can change it anytime — the previous image is automatically deleted.</p>
+    <img id="currentLogo" class="logo-preview" hidden alt="Current shop logo">
+    <p id="noLogoNote" class="muted" hidden>No logo uploaded yet.</p>
+    <form id="logoForm" style="margin-top:8px">
+      <input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required aria-label="Upload new shop logo">
+      <img id="logoPreview" class="logo-preview" hidden alt="New logo preview">
+      <button type="submit" id="saveLogoBtn" class="btn-sm" style="margin-top:10px">Update logo</button>
+    </form>
+  </div>
+
   <div class="panel" id="shopRewardsPanel" hidden>
     <div class="row-between">
       <h2 style="margin:0" id="shopRewardsHeading">Rewards menu</h2>
@@ -217,9 +229,9 @@
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels } from '/app.js';
+import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels, readImageAsDataUrl } from '/app.js';
 
-let session = null, token = null, stream = null, shop = null, customers = [], editDrafts = [];
+let session = null, token = null, stream = null, shop = null, customers = [], editDrafts = [], pendingLogo = null;
 
 const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
 const dayUtc = d => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -424,6 +436,14 @@ async function load(keepMsg = false) {
     $('shopTypeBadge').className = `badge ${stamps ? 'badge-stamps' : 'badge-points'}`;
     $('shopMeta').textContent = shopRewardsSummary(shop);
     $('join').href = `/join.html?shop=${shop.slug}`;
+    if (shop.logoUrl) {
+      $('currentLogo').src = shop.logoUrl;
+      $('currentLogo').hidden = false;
+      $('noLogoNote').hidden = true;
+    } else {
+      $('currentLogo').hidden = true;
+      $('noLogoNote').hidden = false;
+    }
     applyDashboardLabels(shop);
     $('shopRewardsPanel').hidden = false;
     $('shopRewardsHeading').textContent = stamps ? 'Reward settings' : 'Rewards menu';
@@ -592,6 +612,43 @@ async function redeemReward(rewardId) {
 }
 
 $('redeemStamp').onclick = () => redeemReward();
+$('logoFile').onchange = async e => {
+  pendingLogo = null;
+  $('logoPreview').hidden = true;
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    pendingLogo = await readImageAsDataUrl(file);
+    $('logoPreview').src = pendingLogo;
+    $('logoPreview').hidden = false;
+    say('');
+  } catch (err) {
+    e.target.value = '';
+    say(err.message);
+  }
+};
+$('logoForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!pendingLogo) { say('Choose an image file first.'); return; }
+  $('saveLogoBtn').disabled = true;
+  say('Uploading logo…');
+  try {
+    const r = await api('updateLogo', { session, logo: pendingLogo });
+    shop = r.shop;
+    pendingLogo = null;
+    $('logoFile').value = '';
+    $('logoPreview').hidden = true;
+    $('currentLogo').src = shop.logoUrl;
+    $('currentLogo').hidden = false;
+    $('noLogoNote').hidden = true;
+    say('Shop logo updated. Old image removed.');
+  } catch (err) {
+    if (err.message === 'Please log in again.') loggedOut();
+    else say(err.message);
+  } finally {
+    $('saveLogoBtn').disabled = false;
+  }
+};
 $('editRewardsBtn').onclick = openRewardEditor;
 $('cancelEditRewards').onclick = closeRewardEditor;
 $('editAddRewardRow').onclick = () => {
