@@ -1,4 +1,4 @@
-import { isStamps, isAlmostReady, isDarkColor, fmtPts } from '/app.js';
+import { isStamps, isAlmostReady, isDarkColor, fmtPts, shopRewards } from '/app.js';
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -251,7 +251,9 @@ export function renderInteractiveCharts(bodyEl, avgEl, customers, shop, opts, ha
         });
       }
     } else {
-      const g = shop.goal;
+      const g = stamps
+        ? shop.goal
+        : Math.max(shop.goal, ...shopRewards(shop).map(r => Number(r.cost) || 0));
       const q1 = Math.max(1, Math.round(g * 0.25));
       const q2 = Math.max(q1 + 1, Math.round(g * 0.5));
       const q3 = Math.max(q2 + 1, Math.round(g * 0.75));
