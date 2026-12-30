@@ -24,9 +24,26 @@
     <input id="custLoginName" required maxlength="60" autocomplete="name" placeholder="Your full name">
     <label for="custLoginPin">Security PIN (4–6 digits)</label>
     <input id="custLoginPin" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" required autocomplete="current-password" placeholder="4–6 digit PIN">
+    <div style="display:flex;justify-content:flex-end;margin-top:6px">
+      <button type="button" id="forgotPinBtn" class="btn-link" style="font-size:.86rem">Forgot PIN?</button>
+    </div>
     <button type="submit">Log in</button>
   </form>
 </section>
+
+<div id="forgotPinModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="forgotPinTitle" hidden>
+  <div class="modal-card">
+    <h2 id="forgotPinTitle" style="margin:0 0 6px">Forgot your PIN?</h2>
+    <p class="muted" style="margin:0 0 8px">To reset a forgotten PIN, visit the outlet where you registered:</p>
+    <ol>
+      <li>Go to the outlet in person.</li>
+      <li>Show valid identification (ID) to the shop staff so they can verify your account.</li>
+      <li>Ask the staff member to reset your security PIN from their dashboard.</li>
+    </ol>
+    <p class="muted" style="margin:8px 0 0">Already know your PIN? Log in above and use <strong>Change PIN</strong> on your dashboard anytime.</p>
+    <button type="button" id="closeForgotPin" style="margin-top:16px">Got it</button>
+  </div>
+</div>
 
 <section id="customerDashboard" hidden>
   <div class="row-between">
@@ -42,15 +59,22 @@
 
   <div id="changePinGuide" class="panel" hidden>
     <div class="row-between">
-      <h2 style="margin:0">How to change your PIN</h2>
+      <h2 style="margin:0">Change your PIN</h2>
       <button type="button" id="closePinGuide" class="btn-sm btn-secondary">Close</button>
     </div>
-    <ol style="margin:10px 0 6px;padding-left:20px;color:#ddd;font-size:.94rem">
-      <li>Go to the outlet you’re registered with in person.</li>
-      <li>Show valid identification (ID) to the shop staff to verify it’s you.</li>
-      <li>Ask the staff member to change your security PIN from their dashboard.</li>
-    </ol>
-    <p class="muted" style="margin:8px 0 0">For your security, PINs can only be changed in person by the shop.</p>
+    <p class="muted" style="margin-top:6px">Updates the security PIN for all shops shown in this dashboard.</p>
+    <form id="custChangePinForm">
+      <label for="custCurrentPin">Current PIN</label>
+      <input id="custCurrentPin" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" required autocomplete="current-password" placeholder="Current 4–6 digit PIN">
+      <label for="custNewPin">New PIN (4–6 digits)</label>
+      <input id="custNewPin" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" required autocomplete="new-password" placeholder="New 4–6 digit PIN">
+      <label for="custConfirmPin">Confirm new PIN</label>
+      <input id="custConfirmPin" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" required autocomplete="new-password" placeholder="Re-enter new PIN">
+      <div class="row" style="margin:14px 0 0">
+        <button type="submit" id="saveCustPinBtn" class="btn-sm">Save new PIN</button>
+        <button type="button" id="cancelCustPinBtn" class="btn-sm btn-secondary">Cancel</button>
+      </div>
+    </form>
   </div>
 
   <ul id="custCardsList" style="margin-top:12px"></ul>
@@ -425,6 +449,7 @@ function stopCust() {
 function showPublicScreen(which) {
   stop();
   stopCust();
+  $('forgotPinModal').hidden = true;
   $('homeSection').hidden = which !== 'home';
   $('choiceSection').hidden = which !== 'choice';
   $('customerScanSection').hidden = which !== 'custScan';
@@ -542,8 +567,50 @@ $('custBrowseShops').onclick = () => {
   else loadHome();
 };
 $('custRefresh').onclick = () => loadCustomerDashboard();
-$('custChangePinBtn').onclick = () => { $('changePinGuide').hidden = !$('changePinGuide').hidden; };
-$('closePinGuide').onclick = () => { $('changePinGuide').hidden = true; };
+$('custChangePinBtn').onclick = () => {
+  const opening = $('changePinGuide').hidden;
+  $('changePinGuide').hidden = !opening;
+  if (opening) $('custCurrentPin').focus();
+};
+function closeCustPinForm() {
+  $('changePinGuide').hidden = true;
+  $('custChangePinForm').reset();
+}
+$('closePinGuide').onclick = closeCustPinForm;
+$('cancelCustPinBtn').onclick = () => { closeCustPinForm(); say(''); };
+$('custChangePinForm').onsubmit = async e => {
+  e.preventDefault();
+  const currentPin = $('custCurrentPin').value;
+  const newPin = $('custNewPin').value;
+  const confirmPin = $('custConfirmPin').value;
+  if (newPin !== confirmPin) {
+    say('New PIN and confirmation do not match.');
+    return;
+  }
+  $('saveCustPinBtn').disabled = true;
+  say('Updating PIN…');
+  try {
+    await api('customerChangePin', { customerSession, currentPin, newPin });
+    closeCustPinForm();
+    say('Your security PIN has been updated.');
+  } catch (err) {
+    if (err.message === 'Please log in again.') loggedOut();
+    else say(err.message);
+  } finally {
+    $('saveCustPinBtn').disabled = false;
+  }
+};
+$('forgotPinBtn').onclick = () => {
+  $('forgotPinModal').hidden = false;
+  $('closeForgotPin').focus();
+};
+$('closeForgotPin').onclick = () => { $('forgotPinModal').hidden = true; };
+$('forgotPinModal').onclick = e => {
+  if (e.target === $('forgotPinModal')) $('forgotPinModal').hidden = true;
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('forgotPinModal').hidden) $('forgotPinModal').hidden = true;
+});
 $('custLoginForm').onsubmit = async e => {
   e.preventDefault();
   say('Logging in…');

@@ -177,6 +177,15 @@ const alexInStp = (await call('adminCustomers', { adminSession, slug: 'stp-shop'
 assert.equal((await call('resetCustomerPin', { adminSession, slug: 'stp-shop', customerId: alexInStp.id, newPin: '7788' })).status, 200);
 assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).cards.length, 2);
 
+// Logged-in customer can change their own PIN across all matched shops
+const alexSession = (await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).customerSession;
+assert.equal((await call('customerChangePin', { customerSession: ptsSession, currentPin: '7788', newPin: '9090' })).status, 401);
+assert.equal((await call('customerChangePin', { customerSession: alexSession, currentPin: '0000', newPin: '9090' })).status, 403);
+assert.equal((await call('customerChangePin', { customerSession: alexSession, currentPin: '7788', newPin: '12' })).status, 400);
+assert.equal((await call('customerChangePin', { customerSession: alexSession, currentPin: '7788', newPin: '9090' })).updated, 2);
+assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).status, 403);
+assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '9090' })).cards.length, 2);
+
 // 4. Staff updateRewards once-per-month (30-day) limit + admin bypass
 const badUpd = await call('updateRewards', { session: 'bad', reward: 'X', goal: 5 });
 assert.equal(badUpd.status, 401);

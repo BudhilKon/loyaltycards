@@ -305,6 +305,25 @@ const actions = {
     if (!cards.length) fail(401, 'Please log in again.');
     return { name: cards[0].card.name, cards };
   },
+  async customerChangePin(b) {
+    const ids = readCustomerSession(b.customerSession) ?? fail(401, 'Please log in again.');
+    const currentPin = String(b.currentPin ?? '');
+    if (!/^\d{4,6}$/.test(currentPin)) fail(403, 'Current PIN is incorrect.');
+    const newPin = customerPinOk(b.newPin);
+    const rows = await db('GET', `customers?id=in.(${ids.join(',')})&select=id,pin_hash`);
+    const matched = rows.filter(c => c.pin_hash && checkPin(currentPin, c.pin_hash));
+    if (!matched.length) fail(403, 'Current PIN is incorrect.');
+    const nextHash = hashPin(newPin);
+    const resetLock = new Date(0).toISOString();
+    for (const c of matched) {
+      await db('PATCH', `customers?id=eq.${c.id}`, {
+        pin_hash: nextHash,
+        fails: 0,
+        locked_until: resetLock
+      });
+    }
+    return { updated: matched.length };
+  },
   async resetCustomerPin(b) {
     const isAdmin = b.adminSession !== undefined && b.adminSession !== null && b.adminSession !== '';
     let shop;
