@@ -8,7 +8,12 @@
   <p class="muted" style="margin-top:-6px">Choose a shop to open your card or sign in as staff.</p>
   <button type="button" id="openCustLogin" style="margin:12px 0 6px">Customer login · View my cards</button>
   <input id="shopSearch" type="search" placeholder="Search shops" aria-label="Search shops" style="margin-top:10px">
-  <div id="homeShopsList" style="margin-top:10px"></div>
+  <div class="filters" id="homeTypeFilters" role="group" aria-label="Filter shops by type" style="margin:8px 0 4px">
+    <button type="button" id="homeFilterAll" class="active">All</button>
+    <button type="button" id="homeFilterPoints">Points</button>
+    <button type="button" id="homeFilterStamps">Stamps</button>
+  </div>
+  <div id="homeShopsList" style="margin-top:8px"></div>
   <aside id="aboutPanel" class="about-panel" hidden>
     <h2>About developer</h2>
     <p id="aboutText"></p>
@@ -135,11 +140,12 @@
   </div>
 
   <div class="stats-grid" aria-label="Shop summary">
-    <div class="stat-card"><strong id="statCustomers">0</strong><span>Customers</span></div>
-    <div class="stat-card" id="statReadyCard"><strong id="statReady">0</strong><span>Rewards ready</span></div>
-    <div class="stat-card"><strong id="statBalance">0</strong><span id="statBalanceLabel">Active points</span></div>
-    <div class="stat-card"><strong id="statRedeemed">0</strong><span>Redeemed</span></div>
+    <button type="button" class="stat-card" id="statCustomersCard" title="Show all customers"><strong id="statCustomers">0</strong><span>Customers</span></button>
+    <button type="button" class="stat-card" id="statReadyCard" title="Filter reward ready"><strong id="statReady">0</strong><span>Rewards ready</span></button>
+    <button type="button" class="stat-card" id="statBalanceCard" title="Sort by highest balance"><strong id="statBalance">0</strong><span id="statBalanceLabel">Active points</span></button>
+    <button type="button" class="stat-card" id="statRedeemedCard" title="Filter customers who redeemed"><strong id="statRedeemed">0</strong><span>Redeemed</span></button>
   </div>
+  <div class="pulse-strip" id="pulseStrip" aria-label="Quick activity filters"></div>
 
   <div class="panel" id="chartPanel" aria-label="Progress chart">
     <div class="row-between">
@@ -237,6 +243,7 @@
           <button type="button" id="addPoints" class="btn-sm">Add points</button>
           <button type="button" class="btn-sm btn-secondary clear-found">Close</button>
         </div>
+        <small id="awardPreview" class="muted" style="display:block;margin-top:6px"></small>
         <h3 style="font-size:.95rem;margin:14px 0 6px">Redeem a reward</h3>
         <div class="reward-tiers" id="foundRewards"></div>
       </div>
@@ -343,10 +350,11 @@
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels, readImageAsDataUrl } from '/app.js';
+import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, buildCustomerCard, renderRewardsTierList, applyDashboardLabels, readImageAsDataUrl } from '/app.js';
+import { animateNumber, renderInteractiveCharts, celebrate, formatAwardPreview } from '/widgets.js';
 
 let session = null, customerSession = null, token = null, stream = null, custStream = null, shop = null, customers = [], editDrafts = [], pendingLogo = null;
-let allShops = [], selectedShop = null, resettingCustomerId = null;
+let allShops = [], selectedShop = null, resettingCustomerId = null, homeTypeFilter = 'all', currentFoundCard = null;
 
 const day = d => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
 const dayUtc = d => d ? new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -628,8 +636,21 @@ $('custLoginForm').onsubmit = async e => {
 };
 
 function renderHomeShops() {
+  const ptsCount = allShops.filter(s => !isStamps(s)).length;
+  const stpCount = allShops.length - ptsCount;
+  $('homeFilterAll').textContent = `All (${allShops.length})`;
+  $('homeFilterPoints').textContent = `Points (${ptsCount})`;
+  $('homeFilterStamps').textContent = `Stamps (${stpCount})`;
+  $('homeFilterAll').classList.toggle('active', homeTypeFilter === 'all');
+  $('homeFilterPoints').classList.toggle('active', homeTypeFilter === 'points');
+  $('homeFilterStamps').classList.toggle('active', homeTypeFilter === 'stamps');
+
   const q = $('shopSearch').value.trim().toLowerCase();
-  const filtered = allShops.filter(s => !q || s.name.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q));
+  const filtered = allShops.filter(s => {
+    if (homeTypeFilter === 'points' && isStamps(s)) return false;
+    if (homeTypeFilter === 'stamps' && !isStamps(s)) return false;
+    return !q || s.name.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q);
+  });
   if (!filtered.length) {
     const empty = document.createElement('p');
     empty.className = 'muted';
@@ -731,6 +752,9 @@ function custTick() {
 }
 
 $('shopSearch').oninput = renderHomeShops;
+$('homeFilterAll').onclick = () => { homeTypeFilter = 'all'; renderHomeShops(); };
+$('homeFilterPoints').onclick = () => { homeTypeFilter = 'points'; renderHomeShops(); };
+$('homeFilterStamps').onclick = () => { homeTypeFilter = 'stamps'; renderHomeShops(); };
 $('backHome').onclick = () => { selectedShop = null; say(''); showPublicScreen('home'); };
 $('backToChoiceFromCust').onclick = () => openChoice(selectedShop);
 $('backToChoiceFromStaff').onclick = () => openChoice(selectedShop);
@@ -791,6 +815,7 @@ function loggedOut() {
 }
 
 function renderCard(card, cooldownMinutes = 0) {
+  currentFoundCard = card;
   const stamps = isStamps(shop);
   $('foundStampUi').hidden = !stamps;
   $('foundPointsUi').hidden = stamps;
@@ -821,6 +846,7 @@ function renderCard(card, cooldownMinutes = 0) {
     $('foundBar').style.width = `${Math.min(100, Math.round((card.points / target) * 100))}%`;
     $('foundBar').style.background = unlocked.length ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
     $('addPoints').disabled = cooldownMinutes > 0;
+    $('awardPreview').textContent = formatAwardPreview(card.points, $('awardAmount').value, shop);
     renderRewardsTierList($('foundRewards'), shop, card.points, reward => redeemReward(reward.id));
   }
   $('found').hidden = false;
@@ -832,11 +858,28 @@ function show() {
   const almostCount = customers.filter(c => isAlmostReady(c, shop)).length;
   const todayCount = customers.filter(c => isToday(c.lastPoints)).length;
 
-  $('statCustomers').textContent = customers.length.toLocaleString();
-  $('statReady').textContent = readyCount.toLocaleString();
+  animateNumber($('statCustomers'), customers.length);
+  animateNumber($('statReady'), readyCount);
   $('statReadyCard').classList.toggle('highlight', readyCount > 0);
-  $('statBalance').textContent = sum('points').toLocaleString();
-  $('statRedeemed').textContent = sum('redeemed').toLocaleString();
+  animateNumber($('statBalance'), sum('points'));
+  animateNumber($('statRedeemed'), sum('redeemed'));
+
+  const weekCount = customers.filter(c => c.lastPoints && (Date.now() - Date.parse(c.lastPoints)) <= 7 * 86400e3).length;
+  const inactiveCount = customers.filter(c => !c.lastPoints || (Date.now() - Date.parse(c.lastPoints)) > 30 * 86400e3).length;
+  const neverCount = customers.filter(c => !c.lastPoints).length;
+  const pulseChips = [
+    [`Active 7d: ${weekCount}`, () => { $('fLastPoints').value = '7d'; show(); }],
+    [`Inactive 30d+: ${inactiveCount}`, () => { $('fLastPoints').value = 'inactive'; show(); }],
+    [`Never ${isStamps(shop) ? 'stamped' : 'earned'}: ${neverCount}`, () => { $('fLastPoints').value = 'never'; show(); }]
+  ];
+  $('pulseStrip').replaceChildren(...pulseChips.map(([label, onClick]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pulse-chip';
+    b.textContent = label;
+    b.onclick = onClick;
+    return b;
+  }));
 
   const opts = filterState();
   const fCount = activeFilterCount(opts);
@@ -853,9 +896,9 @@ function show() {
 
   $('toggleFilters').textContent = fCount > 0 ? `Filters (${fCount})` : 'Filters';
   $('resetFilters').hidden = fCount === 0 && !opts.query.trim() && opts.sort === 'newest';
-  renderProgressChart($('chartBody'), $('chartAvg'), customers, shop, opts.progress, next => {
-    $('fProgress').value = next;
-    show();
+  renderInteractiveCharts($('chartBody'), $('chartAvg'), customers, shop, opts, {
+    onStage: next => { $('fProgress').value = next; show(); },
+    onRange: (min, max) => { $('fMinPoints').value = String(min); $('fMaxPoints').value = String(max); show(); }
   });
 
   const filtered = filterAndSortCustomers(customers, shop, opts);
@@ -1018,8 +1061,22 @@ document.querySelectorAll('.clear-found').forEach(btn => {
   btn.onclick = () => { $('found').hidden = true; token = null; say(''); };
 });
 document.querySelectorAll('.presets button').forEach(btn => {
-  btn.onclick = () => { $('awardAmount').value = btn.dataset.pts; };
+  btn.onclick = () => {
+    $('awardAmount').value = btn.dataset.pts;
+    if (currentFoundCard && shop && !isStamps(shop)) {
+      $('awardPreview').textContent = formatAwardPreview(currentFoundCard.points, btn.dataset.pts, shop);
+    }
+  };
 });
+$('awardAmount').oninput = () => {
+  if (currentFoundCard && shop && !isStamps(shop)) {
+    $('awardPreview').textContent = formatAwardPreview(currentFoundCard.points, $('awardAmount').value, shop);
+  }
+};
+$('statCustomersCard').onclick = resetAllFilters;
+$('statReadyCard').onclick = () => applyQuick('ready', 'any');
+$('statBalanceCard').onclick = () => { $('sort').value = 'points_desc'; show(); };
+$('statRedeemedCard').onclick = () => { $('fRedeemed').value = 'yes'; show(); };
 
 $('copyJoin').onclick = async () => {
   const url = `${location.origin}/join.html?shop=${shop.slug}`;
@@ -1108,6 +1165,7 @@ async function redeemReward(rewardId) {
   try {
     const { card, redeemedReward, warning } = await api('redeem', { session, token, rewardId });
     renderCard(card, 0);
+    celebrate($('found'));
     say(warning ?? (isStamps(shop)
       ? `Redeemed "${redeemedReward.name}".`
       : `Redeemed "${redeemedReward.name}" (-${fmtPts(redeemedReward.cost)}, ${fmtPts(card.points)} left).`));

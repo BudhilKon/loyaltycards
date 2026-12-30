@@ -1,12 +1,19 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Get your loyalty card</title><link rel="stylesheet" href="/style.css"></head><body><main>
 <img class="hero" id="heroImg" hidden alt="">
-<h1 id="title">Loyalty card</h1><p id="reward"></p>
+<h1 id="title" style="text-align:center;margin-bottom:2px">Loyalty card</h1>
+<p id="reward" class="muted" style="text-align:center"></p>
 <div class="reward-tiers" id="rewardsList" hidden></div>
+
+<div class="preview-card" id="liveGreeting" hidden>
+  <strong id="greetTitle" style="font-size:1.02rem">Your loyalty card</strong>
+  <small id="greetSub" class="muted" style="display:block;margin-top:3px"></small>
+</div>
+
 <form id="f">
-  <p class="muted" style="border:1px solid #333;border-radius:10px;padding:10px 12px;background:#161616;margin:10px 0 6px">Please enter the phone number and email address registered with this outlet.</p>
+  <p class="muted" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:rgba(255,255,255,0.03);margin:10px 0 6px">Please enter the phone number and email address registered with this outlet.</p>
   <label for="name">Your Full Name</label>
-  <input id="name" required maxlength="60" autocomplete="name">
+  <input id="name" required maxlength="60" autocomplete="name" placeholder="e.g. Alex Morgan">
   <label for="email">Your Email address</label>
   <input id="email" type="email" required maxlength="100" autocomplete="email" placeholder="you@example.com">
   <label for="phone">Your Phone number</label>
@@ -24,6 +31,7 @@
 import { $, say, api, isStamps, shopRewardsSummary, shopRewards, renderRewardsTierList } from '/app.js';
 import { COUNTRY_CODES } from '/countries.js';
 
+let loadedShop = null;
 const region = (navigator.language?.split('-')[1] ?? '').toUpperCase();
 const defaultIso = COUNTRY_CODES.some(([iso]) => iso === region) ? region : 'GB';
 const codeEl = $('countryCode');
@@ -35,11 +43,24 @@ codeEl.replaceChildren(...COUNTRY_CODES.map(([iso, name, dial]) => {
   return opt;
 }));
 
+function updateGreeting() {
+  if (!loadedShop) return;
+  const rawName = $('name').value.trim();
+  const first = rawName ? rawName.split(/\s+/)[0] : '';
+  $('greetTitle').textContent = first ? `Welcome, ${first}!` : `Join ${loadedShop.name}`;
+  $('greetSub').textContent = isStamps(loadedShop)
+    ? `Start at 0/${loadedShop.goal} stamps toward ${loadedShop.reward}.`
+    : `Start at 0 pts · ${shopRewardsSummary(loadedShop)}.`;
+  $('liveGreeting').hidden = false;
+}
+$('name').oninput = updateGreeting;
+
 const slug = new URLSearchParams(location.search).get('shop');
 const key = `card:${slug}`;
 let saved; try { saved = localStorage.getItem(key); } catch {}
 if (saved) location.replace(`/card.html#${saved}`);
 api('shop', { slug }).then(({ shop }) => {
+  loadedShop = shop;
   const stamps = isStamps(shop);
   document.title = stamps ? `Get your stamp card · ${shop.name}` : `Get your points card · ${shop.name}`;
   $('title').textContent = shop.name;
@@ -56,6 +77,7 @@ api('shop', { slug }).then(({ shop }) => {
     renderRewardsTierList($('rewardsList'), shop);
     $('rewardsList').hidden = false;
   }
+  updateGreeting();
 }).catch(e => say(e.message));
 $('f').onsubmit = async e => {
   e.preventDefault(); e.submitter.disabled = true;

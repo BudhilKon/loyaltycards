@@ -1,21 +1,30 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Your loyalty card</title><link rel="stylesheet" href="/style.css"></head><body><main>
 <img class="hero" id="heroImg" hidden alt="">
-<h1 id="title">Loading…</h1>
-<p id="sub" class="muted"></p>
+<h1 id="title" style="text-align:center;margin-bottom:2px">Loading…</h1>
+<p id="sub" class="muted" style="text-align:center"></p>
 
 <div class="points-box" id="stampBox" hidden>
-  <div class="points-big" id="stampBalance">0/0</div>
-  <div class="points-sub" id="stampReward"></div>
+  <div id="stampRing"></div>
+  <div class="points-sub" id="stampReward" style="margin-top:10px"></div>
   <div class="dots" id="dots" style="justify-content:center"></div>
   <p id="stampStatus" class="muted" style="margin:6px 0 0"></p>
 </div>
 
 <div class="points-box" id="pointsBox" hidden>
-  <div class="points-big" id="balance">0 pts</div>
-  <div class="points-sub" id="goalText"></div>
-  <div class="progress" style="height:10px"><div id="barFill" style="width:0%"></div></div>
-  <p id="statusText" class="muted" style="margin:10px 0 0"></p>
+  <div id="pointsRing"></div>
+  <div class="points-sub" id="goalText" style="margin-top:10px"></div>
+  <p id="statusText" class="muted" style="margin:4px 0 0"></p>
+</div>
+
+<div class="panel" id="simPanel" hidden>
+  <div class="row-between">
+    <h2 style="margin:0">Reward simulator</h2>
+    <span id="simVal" class="badge"></span>
+  </div>
+  <p class="muted" style="margin:4px 0 2px">Slide to preview what you unlock as you earn more points.</p>
+  <input type="range" id="simSlider" class="sim-slider" min="0" max="200" value="0" aria-label="Simulate points balance">
+  <p id="simResult" class="muted" style="margin:2px 0 0"></p>
 </div>
 
 <div class="panel" id="rewardsPanel" hidden>
@@ -42,11 +51,38 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { $, say, api, isStamps, fmtPts, shopRewards, dots, isDarkColor, renderRewardsTierList } from '/app.js';
+import { renderRingGauge, celebrate } from '/widgets.js';
+
 const token = location.hash.slice(1);
+let celebratedOnce = false;
+let currentShop = null, currentCard = null;
 const q = qrcode(0, 'M'); q.addData(token); q.make(); $('qr').innerHTML = q.createSvgTag({ scalable: true });
+
+function updateSim(val) {
+  if (!currentShop || !currentCard) return;
+  const rewards = shopRewards(currentShop);
+  const pts = Number(val);
+  $('simVal').textContent = fmtPts(pts);
+  const unlocked = rewards.filter(r => pts >= r.cost);
+  const next = rewards.find(r => pts < r.cost);
+  if (pts === currentCard.points) {
+    $('simResult').textContent = unlocked.length
+      ? `Current balance unlocks ${unlocked.map(r => r.name).join(', ')}.`
+      : `Earn ${(next.cost - pts).toLocaleString()} more pts to unlock ${next.name}.`;
+  } else {
+    const added = pts - currentCard.points;
+    $('simResult').textContent = unlocked.length
+      ? `With +${added.toLocaleString()} pts you unlock: ${unlocked.map(r => r.name).join(', ')}.`
+      : `${(next.cost - pts).toLocaleString()} more pts after that for ${next.name}.`;
+  }
+  renderRewardsTierList($('rewardsList'), currentShop, pts);
+}
+
 async function load() {
   try {
     const { shop, card } = await api('card', { token });
+    currentShop = shop;
+    currentCard = card;
     $('title').textContent = shop.name;
     $('sub').textContent = `${card.name} · Rewards redeemed: ${card.redeemed}`;
     if (shop.logoUrl) {
@@ -59,7 +95,13 @@ async function load() {
     if (isStamps(shop)) {
       document.title = `${shop.name} · Stamp card`;
       const full = card.points >= shop.goal;
-      $('stampBalance').textContent = `${card.points}/${shop.goal}`;
+      renderRingGauge($('stampRing'), {
+        value: card.points,
+        max: shop.goal,
+        color: full ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f5' : shop.color),
+        label: `${card.points}/${shop.goal}`,
+        sublabel: full ? 'Reward ready!' : `${Math.round((card.points / shop.goal) * 100)}% full`
+      });
       $('stampReward').textContent = `${shop.goal} stamps = ${shop.reward}`;
       dots($('dots'), card.points, shop.goal);
       $('stampStatus').textContent = full
@@ -67,32 +109,46 @@ async function load() {
         : `${shop.goal - card.points} more stamp${shop.goal - card.points === 1 ? '' : 's'} until ${shop.reward}.`;
       $('stampBox').hidden = false;
       $('pointsBox').hidden = true;
+      $('simPanel').hidden = true;
       $('rewardsPanel').hidden = true;
+      if (full && !celebratedOnce) { celebratedOnce = true; celebrate($('stampRing')); }
     } else {
       document.title = `${shop.name} · Points card`;
       const rewards = shopRewards(shop);
       const unlocked = rewards.filter(r => card.points >= r.cost);
       const next = rewards.find(r => card.points < r.cost);
       const target = next?.cost ?? shop.goal;
-      $('balance').textContent = fmtPts(card.points);
+      const maxTier = rewards[rewards.length - 1]?.cost ?? shop.goal;
+      renderRingGauge($('pointsRing'), {
+        value: card.points,
+        max: target,
+        color: unlocked.length ? '#8be296' : (isDarkColor(shop.color) ? '#93c5fd' : shop.color),
+        label: fmtPts(card.points),
+        sublabel: unlocked.length ? `${unlocked.length} ready!` : `${Math.round((card.points / target) * 100)}% to ${next.name}`
+      });
       $('goalText').textContent = unlocked.length
         ? `${unlocked.length} reward${unlocked.length === 1 ? '' : 's'} unlocked`
         : `Next reward at ${target.toLocaleString()} pts: ${next.name}`;
-      $('barFill').style.width = `${Math.min(100, Math.round((card.points / target) * 100))}%`;
-      $('barFill').style.background = unlocked.length ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
       $('statusText').textContent = unlocked.length
         ? (next ? `${(next.cost - card.points).toLocaleString()} more pts to unlock ${next.name}.` : 'Every reward is unlocked!')
         : `${(next.cost - card.points).toLocaleString()} more pts until ${next.name}.`;
       $('pointsBox').hidden = false;
       $('stampBox').hidden = true;
-      renderRewardsTierList($('rewardsList'), shop, card.points);
+      const sliderMax = Math.max(maxTier, card.points + 50);
+      $('simSlider').min = String(card.points);
+      $('simSlider').max = String(sliderMax);
+      $('simSlider').value = String(card.points);
+      $('simPanel').hidden = false;
       $('rewardsPanel').hidden = false;
+      updateSim(card.points);
+      if (unlocked.length && !celebratedOnce) { celebratedOnce = true; celebrate($('pointsRing')); }
     }
     say('');
   } catch (e) { say(e.message); }
 }
-load();
+$('simSlider').oninput = e => updateSim(e.target.value);
 $('togglePinHelp').onclick = () => { $('pinHelpBox').hidden = !$('pinHelpBox').hidden; };
+load();
 document.addEventListener('visibilitychange', () => document.hidden || load());
 </script>
 <p id="msg" role="status"></p></main></body></html>
