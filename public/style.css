@@ -83,9 +83,9 @@ a.btn-inline{border:1px solid #555;border-radius:8px;padding:7px 12px;font-size:
 @media(max-width:460px){.reward-builder-row{grid-template-columns:1fr 90px auto}}
 .badge-points{color:#93c5fd;border-color:#2b5f8f;background:#132336}
 .badge-stamps{color:#f5c28b;border-color:#8f4b2b;background:#2b1a12}
-.logo-preview{width:100%;max-height:180px;object-fit:contain;border-radius:10px;background:#181818;border:1px solid #333;padding:6px;margin:8px 0;display:block}
-.shop-thumb{width:34px;height:34px;object-fit:contain;border-radius:8px;background:#1b1b1b;border:1px solid #333;flex:none}
+.logo-preview{width:auto;max-width:100%;max-height:180px;height:auto;border-radius:10px;margin:8px 0;display:block}
+.shop-thumb{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:none;display:block}
 img.hero,video{width:100%;border-radius:12px;margin-top:10px}
-img.hero{max-height:220px;object-fit:contain;background:#181818;border:1px solid #2a2a2a;padding:6px;margin:0 0 10px;display:block}
+img.hero{width:auto;max-width:100%;max-height:220px;height:auto;margin:0 auto 12px;display:block}
 .qr{background:#fff;padding:16px;border-radius:12px;width:220px;margin:12px auto}
 .qr svg{display:block;width:100%;height:auto}#msg{min-height:1.5em;margin-top:12px}a{color:#fff}[hidden]{display:none!important}

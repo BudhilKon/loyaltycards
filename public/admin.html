@@ -104,15 +104,23 @@
   </div>
 
   <div class="panel" id="shopLogoPanel">
-    <h2 style="margin:0 0 4px">Shop logo / banner</h2>
-    <p class="muted">Shown on customer sign-up pages and loyalty cards. Replacing it deletes the old image from storage.</p>
-    <img id="currentLogo" class="logo-preview" hidden alt="Current shop logo">
-    <p id="noLogoNote" class="muted" hidden>No logo uploaded yet.</p>
-    <form id="logoForm" style="margin-top:8px">
-      <input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required aria-label="Upload new shop logo">
-      <img id="logoPreview" class="logo-preview" hidden alt="New logo preview">
-      <button type="submit" id="saveLogoBtn" class="btn-sm" style="margin-top:10px">Update logo</button>
-    </form>
+    <div class="row-between">
+      <h2 style="margin:0">Shop logo / banner</h2>
+      <button type="button" id="toggleLogoPanel" class="btn-sm btn-secondary">Change logo</button>
+    </div>
+    <div id="logoPanelBody" hidden style="margin-top:10px;padding-top:10px;border-top:1px solid #333">
+      <p class="muted" style="margin-top:0">Shown on customer sign-up pages and loyalty cards. Replacing it deletes the old image from storage.</p>
+      <img id="currentLogo" class="logo-preview" hidden alt="Current shop logo">
+      <p id="noLogoNote" class="muted" hidden>No logo uploaded yet.</p>
+      <form id="logoForm" style="margin-top:8px">
+        <input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required aria-label="Upload new shop logo">
+        <img id="logoPreview" class="logo-preview" hidden alt="New logo preview">
+        <div class="row" style="margin:10px 0 0">
+          <button type="submit" id="saveLogoBtn" class="btn-sm">Update logo</button>
+          <button type="button" id="cancelLogoBtn" class="btn-sm btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <div class="panel" id="shopRewardsPanel" hidden>
@@ -768,9 +776,7 @@ function showShopView(shop, customers, resetFilters = true) {
   }
   if (resetFilters) {
     closeRewardEditor();
-    pendingLogo = null;
-    $('logoFile').value = '';
-    $('logoPreview').hidden = true;
+    closeLogoEditor();
     $('shopQrPanel').hidden = true;
     $('toggleQr').textContent = 'Show QR code';
     $('filtersPanel').hidden = true;
@@ -1066,6 +1072,18 @@ async function redeemReward(rewardId) {
 }
 
 $('redeemStamp').onclick = () => redeemReward();
+function closeLogoEditor() {
+  pendingLogo = null;
+  $('logoFile').value = '';
+  $('logoPreview').hidden = true;
+  $('logoPanelBody').hidden = true;
+  $('toggleLogoPanel').hidden = false;
+}
+$('toggleLogoPanel').onclick = () => {
+  $('logoPanelBody').hidden = false;
+  $('toggleLogoPanel').hidden = true;
+};
+$('cancelLogoBtn').onclick = () => { closeLogoEditor(); say(''); };
 $('logoFile').onchange = async e => {
   pendingLogo = null;
   $('logoPreview').hidden = true;
@@ -1095,6 +1113,7 @@ $('logoForm').onsubmit = async e => {
     $('currentLogo').src = activeShop.logoUrl;
     $('currentLogo').hidden = false;
     $('noLogoNote').hidden = true;
+    closeLogoEditor();
     say('Shop logo updated. Old image removed.');
   } catch (err) {
     if (err.message === 'Please log in again.') signOut('Please log in again.');
