@@ -7,7 +7,7 @@
   <h1 id="title">Staff login</h1>
   <form id="login">
     <label for="slug">Shop code</label>
-    <input id="slug" required autocapitalize="none" placeholder="e.g. demo-shop">
+    <input id="slug" required autocapitalize="none" placeholder="e.g. demo-shop-points">
     <label for="pin">PIN</label>
     <input id="pin" type="password" inputmode="numeric" required autocomplete="current-password">
     <button type="submit">Log in</button>
@@ -21,6 +21,7 @@
         <span class="swatch" id="shopSwatch"></span>
         <h1 id="shopTitle" style="margin:0"></h1>
         <span class="badge" id="shopBadge"></span>
+        <span class="badge" id="shopTypeBadge"></span>
       </div>
       <p id="shopMeta" class="muted"></p>
     </div>
@@ -30,16 +31,21 @@
   <div class="stats-grid" aria-label="Shop summary">
     <div class="stat-card"><strong id="statCustomers">0</strong><span>Customers</span></div>
     <div class="stat-card" id="statReadyCard"><strong id="statReady">0</strong><span>Rewards ready</span></div>
-    <div class="stat-card"><strong id="statPoints">0</strong><span>Active points</span></div>
+    <div class="stat-card"><strong id="statBalance">0</strong><span id="statBalanceLabel">Active points</span></div>
     <div class="stat-card"><strong id="statRedeemed">0</strong><span>Redeemed</span></div>
   </div>
 
-  <div class="panel" id="chartPanel" aria-label="Points progress chart">
+  <div class="panel" id="chartPanel" aria-label="Progress chart">
     <div class="row-between">
-      <h2 style="margin:0">Points progress breakdown</h2>
+      <h2 style="margin:0" id="chartTitle">Points progress breakdown</h2>
       <span class="muted" id="chartAvg" style="margin:0"></span>
     </div>
     <div id="chartBody"></div>
+  </div>
+
+  <div class="panel" id="shopRewardsPanel" hidden>
+    <h2 style="margin:0 0 6px">Rewards menu</h2>
+    <div class="reward-tiers" id="shopRewardsList"></div>
   </div>
 
   <div class="panel">
@@ -56,19 +62,32 @@
         <span id="foundBadge" class="pill-ready" hidden>Reward ready</span>
       </div>
       <p id="foundStatus" class="muted"></p>
-      <div class="progress" style="height:10px;margin:10px 0"><div id="foundBar" style="width:0%"></div></div>
-      <label for="awardAmount" style="margin:8px 0 4px;font-size:.86rem;color:#aaa">Points to add</label>
-      <div class="presets" aria-label="Quick point amounts">
-        <button type="button" data-pts="10">+10</button>
-        <button type="button" data-pts="25">+25</button>
-        <button type="button" data-pts="50">+50</button>
-        <button type="button" data-pts="100">+100</button>
+
+      <div id="foundStampUi" hidden>
+        <div class="dots" id="dots"></div>
+        <div class="row" style="margin:8px 0 0">
+          <button type="button" id="addStamp" class="btn-sm">Add stamp</button>
+          <button type="button" id="redeemStamp" class="btn-sm btn-secondary">Redeem reward</button>
+          <button type="button" class="btn-sm btn-secondary clear-found">Close</button>
+        </div>
       </div>
-      <div class="award-row">
-        <input id="awardAmount" type="number" min="1" max="10000" value="10" aria-label="Points to add">
-        <button type="button" id="addPoints" class="btn-sm">Add points</button>
-        <button type="button" id="redeem" class="btn-sm btn-secondary">Redeem reward</button>
-        <button type="button" id="clearFound" class="btn-sm btn-secondary">Close</button>
+
+      <div id="foundPointsUi" hidden>
+        <div class="progress" style="height:10px;margin:10px 0"><div id="foundBar" style="width:0%"></div></div>
+        <label for="awardAmount" style="margin:8px 0 4px;font-size:.86rem;color:#aaa">Points to add</label>
+        <div class="presets" aria-label="Quick point amounts">
+          <button type="button" data-pts="10">+10</button>
+          <button type="button" data-pts="25">+25</button>
+          <button type="button" data-pts="50">+50</button>
+          <button type="button" data-pts="100">+100</button>
+        </div>
+        <div class="award-row">
+          <input id="awardAmount" type="number" min="1" max="10000" value="10" aria-label="Points to add">
+          <button type="button" id="addPoints" class="btn-sm">Add points</button>
+          <button type="button" class="btn-sm btn-secondary clear-found">Close</button>
+        </div>
+        <h3 style="font-size:.95rem;margin:14px 0 6px">Redeem a reward</h3>
+        <div class="reward-tiers" id="foundRewards"></div>
       </div>
     </div>
   </div>
@@ -102,11 +121,11 @@
       <option value="newest">Sort: Newest joined</option>
       <option value="oldest">Sort: Oldest joined</option>
       <option value="closest">Sort: Closest to reward</option>
-      <option value="points_desc">Sort: Most points</option>
-      <option value="points_asc">Sort: Fewest points</option>
+      <option value="points_desc" id="sortPointsDesc">Sort: Most points</option>
+      <option value="points_asc" id="sortPointsAsc">Sort: Fewest points</option>
       <option value="redeemed_desc">Sort: Most redeemed</option>
-      <option value="earned_desc">Sort: Recently earned</option>
-      <option value="earned_asc">Sort: Least recently earned</option>
+      <option value="earned_desc" id="sortEarnedDesc">Sort: Recently earned</option>
+      <option value="earned_asc" id="sortEarnedAsc">Sort: Least recently earned</option>
       <option value="name_asc">Sort: Name (A–Z)</option>
       <option value="name_desc">Sort: Name (Z–A)</option>
     </select>
@@ -120,7 +139,7 @@
         <select id="fProgress">
           <option value="any">Any progress</option>
           <option value="ready">Reward ready</option>
-          <option value="almost">Almost ready (75%+)</option>
+          <option value="almost">Almost ready</option>
           <option value="building">In progress</option>
           <option value="empty">No points (0 pts)</option>
         </select>
@@ -134,14 +153,14 @@
         </select>
       </div>
       <div>
-        <label for="fLastPoints">Last earned</label>
+        <label for="fLastPoints" id="fLastPointsLabel">Last earned</label>
         <select id="fLastPoints">
           <option value="any">Any time</option>
           <option value="today">Today</option>
           <option value="7d">Last 7 days</option>
           <option value="30d">Last 30 days</option>
           <option value="inactive">Inactive (30+ days or never)</option>
-          <option value="never">Never earned</option>
+          <option value="never" id="fLastPointsNever">Never earned</option>
         </select>
       </div>
       <div>
@@ -154,10 +173,10 @@
         </select>
       </div>
       <div class="filter-span">
-        <label for="fMinPoints">Points range</label>
+        <label for="fMinPoints" id="fRangeLabel">Points range</label>
         <div class="range-pair">
-          <input id="fMinPoints" type="number" min="0" placeholder="Min" aria-label="Minimum points">
-          <input id="fMaxPoints" type="number" min="0" placeholder="Max" aria-label="Maximum points">
+          <input id="fMinPoints" type="number" min="0" placeholder="Min" aria-label="Minimum balance">
+          <input id="fMaxPoints" type="number" min="0" placeholder="Max" aria-label="Maximum balance">
         </div>
       </div>
     </div>
@@ -173,7 +192,7 @@
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
-import { $, say, api, fmtPts, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard } from '/app.js';
+import { $, say, api, isStamps, fmtPts, shopRewards, shopRewardsSummary, dots, isToday, isAlmostReady, isDarkColor, filterAndSortCustomers, renderProgressChart, buildCustomerCard, renderRewardsTierList, applyDashboardLabels } from '/app.js';
 
 let session = null, token = null, stream = null, shop = null, customers = [];
 
@@ -209,12 +228,6 @@ function resetAllFilters() {
   $('fMaxPoints').value = '';
   show();
 }
-function renderChart(opts) {
-  renderProgressChart($('chartBody'), $('chartAvg'), customers, shop, opts.progress, next => {
-    $('fProgress').value = next;
-    show();
-  });
-}
 
 function stop() {
   stream?.getTracks().forEach(t => t.stop());
@@ -232,35 +245,51 @@ function loggedOut() {
 }
 
 function renderCard(card, cooldownMinutes = 0) {
-  const rewards = Math.floor(card.points / shop.goal);
-  const full = rewards >= 1;
-  const leftover = card.points - shop.goal;
-  $('who').textContent = `${card.name}: ${fmtPts(card.points)}`;
-  $('foundBadge').hidden = !full;
-  $('foundBadge').textContent = rewards > 1 ? `${rewards}× Reward ready` : 'Reward ready';
-  if (full) $('foundStatus').textContent = `Ready to redeem ${shop.reward} for ${fmtPts(shop.goal)} (${fmtPts(leftover)} kept).`;
-  else if (cooldownMinutes > 0) $('foundStatus').textContent = `Points were just added. Wait ~${cooldownMinutes} min before adding more.`;
-  else $('foundStatus').textContent = `${(shop.goal - card.points).toLocaleString()} more pts until ${shop.reward}.`;
-  $('foundBar').style.width = `${Math.min(100, Math.round((card.points / shop.goal) * 100))}%`;
-  $('foundBar').style.background = full ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
-  $('addPoints').disabled = cooldownMinutes > 0;
-  $('redeem').disabled = !full;
-  $('redeem').textContent = `Redeem (-${shop.goal.toLocaleString()} pts)`;
-  $('redeem').classList.toggle('btn-ready', full);
-  $('redeem').classList.toggle('btn-secondary', !full);
+  const stamps = isStamps(shop);
+  $('foundStampUi').hidden = !stamps;
+  $('foundPointsUi').hidden = stamps;
+  if (stamps) {
+    const full = card.points >= shop.goal;
+    $('who').textContent = `${card.name}: ${card.points}/${shop.goal}`;
+    $('foundBadge').hidden = !full;
+    $('foundBadge').textContent = 'Reward ready';
+    if (full) $('foundStatus').textContent = `Card is full! Redeem for ${shop.reward}.`;
+    else if (cooldownMinutes > 0) $('foundStatus').textContent = `Already stamped. Wait ~${cooldownMinutes} min.`;
+    else $('foundStatus').textContent = `${shop.goal - card.points} more stamp${shop.goal - card.points === 1 ? '' : 's'} until ${shop.reward}.`;
+    dots($('dots'), card.points, shop.goal);
+    $('addStamp').disabled = full || cooldownMinutes > 0;
+    $('redeemStamp').disabled = !full;
+    $('redeemStamp').classList.toggle('btn-ready', full);
+    $('redeemStamp').classList.toggle('btn-secondary', !full);
+  } else {
+    const rewards = shopRewards(shop);
+    const unlocked = rewards.filter(r => card.points >= r.cost);
+    const next = rewards.find(r => card.points < r.cost);
+    const target = next?.cost ?? shop.goal;
+    $('who').textContent = `${card.name}: ${fmtPts(card.points)}`;
+    $('foundBadge').hidden = unlocked.length === 0;
+    $('foundBadge').textContent = unlocked.length > 1 ? `${unlocked.length} rewards unlocked` : 'Reward ready';
+    if (cooldownMinutes > 0) $('foundStatus').textContent = `Points were just added. Wait ~${cooldownMinutes} min before adding more.`;
+    else if (unlocked.length) $('foundStatus').textContent = next ? `${(next.cost - card.points).toLocaleString()} more pts to unlock ${next.name}.` : 'All rewards are unlocked!';
+    else $('foundStatus').textContent = `${(next.cost - card.points).toLocaleString()} more pts until ${next.name}.`;
+    $('foundBar').style.width = `${Math.min(100, Math.round((card.points / target) * 100))}%`;
+    $('foundBar').style.background = unlocked.length ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
+    $('addPoints').disabled = cooldownMinutes > 0;
+    renderRewardsTierList($('foundRewards'), shop, card.points, reward => redeemReward(reward.id));
+  }
   $('found').hidden = false;
 }
 
 function show() {
   const sum = k => customers.reduce((n, c) => n + c[k], 0);
   const readyCount = customers.filter(c => c.points >= shop.goal).length;
-  const almostCount = customers.filter(c => isAlmostReady(c, shop.goal)).length;
+  const almostCount = customers.filter(c => isAlmostReady(c, shop)).length;
   const todayCount = customers.filter(c => isToday(c.lastPoints)).length;
 
   $('statCustomers').textContent = customers.length.toLocaleString();
   $('statReady').textContent = readyCount.toLocaleString();
   $('statReadyCard').classList.toggle('highlight', readyCount > 0);
-  $('statPoints').textContent = sum('points').toLocaleString();
+  $('statBalance').textContent = sum('points').toLocaleString();
   $('statRedeemed').textContent = sum('redeemed').toLocaleString();
 
   const opts = filterState();
@@ -270,7 +299,7 @@ function show() {
   $('filterAll').textContent = `All (${customers.length})`;
   $('filterReady').textContent = `Reward ready (${readyCount})`;
   $('filterAlmost').textContent = `Almost ready (${almostCount})`;
-  $('filterToday').textContent = `Earned today (${todayCount})`;
+  $('filterToday').textContent = `${isStamps(shop) ? 'Stamped' : 'Earned'} today (${todayCount})`;
   $('filterAll').classList.toggle('active', isDefaultAll);
   $('filterReady').classList.toggle('active', opts.progress === 'ready' && fCount === 1);
   $('filterAlmost').classList.toggle('active', opts.progress === 'almost' && fCount === 1);
@@ -278,9 +307,12 @@ function show() {
 
   $('toggleFilters').textContent = fCount > 0 ? `Filters (${fCount})` : 'Filters';
   $('resetFilters').hidden = fCount === 0 && !opts.query.trim() && opts.sort === 'newest';
-  renderChart(opts);
+  renderProgressChart($('chartBody'), $('chartAvg'), customers, shop, opts.progress, next => {
+    $('fProgress').value = next;
+    show();
+  });
 
-  const filtered = filterAndSortCustomers(customers, shop.goal, opts);
+  const filtered = filterAndSortCustomers(customers, shop, opts);
   $('shownCount').textContent = (filtered.length === customers.length && opts.sort === 'newest') ? '' : `Showing ${filtered.length} of ${customers.length}`;
 
   if (!filtered.length) {
@@ -299,17 +331,23 @@ async function load(keepMsg = false) {
     const r = await api('customers', { session });
     shop = r.shop;
     customers = r.customers;
+    const stamps = isStamps(shop);
     document.title = `${shop.name} · Staff dashboard`;
     $('main').classList.add('wide');
     $('shopSwatch').style.background = shop.color;
     $('shopTitle').textContent = shop.name;
     $('shopBadge').textContent = shop.slug;
-    $('shopMeta').textContent = `${shop.goal.toLocaleString()} pts = ${shop.reward}`;
+    $('shopTypeBadge').textContent = stamps ? 'Stamps' : 'Points';
+    $('shopTypeBadge').className = `badge ${stamps ? 'badge-stamps' : 'badge-points'}`;
+    $('shopMeta').textContent = shopRewardsSummary(shop);
     $('join').href = `/join.html?shop=${shop.slug}`;
-    const minAlmost = Math.max(1, Math.ceil(shop.goal * 0.75));
-    $('fProgress').options[1].textContent = `Reward ready (${shop.goal.toLocaleString()}+ pts)`;
-    $('fProgress').options[2].textContent = minAlmost < shop.goal ? `Almost ready (${minAlmost}–${shop.goal - 1} pts)` : 'Almost ready (75%+)';
-    $('fProgress').options[3].textContent = minAlmost > 1 ? `In progress (1–${minAlmost - 1} pts)` : 'In progress';
+    applyDashboardLabels(shop);
+    if (!stamps) {
+      renderRewardsTierList($('shopRewardsList'), shop);
+      $('shopRewardsPanel').hidden = false;
+    } else {
+      $('shopRewardsPanel').hidden = true;
+    }
     $('loginSection').hidden = true;
     $('dashboard').hidden = false;
     $('logout').hidden = false;
@@ -354,7 +392,9 @@ $('filterReady').onclick = () => applyQuick('ready', 'any');
 $('filterAlmost').onclick = () => applyQuick('almost', 'any');
 $('filterToday').onclick = () => applyQuick('any', 'today');
 $('stopScan').onclick = () => { stop(); say(''); };
-$('clearFound').onclick = () => { $('found').hidden = true; token = null; say(''); };
+document.querySelectorAll('.clear-found').forEach(btn => {
+  btn.onclick = () => { $('found').hidden = true; token = null; say(''); };
+});
 document.querySelectorAll('.presets button').forEach(btn => {
   btn.onclick = () => { $('awardAmount').value = btn.dataset.pts; };
 });
@@ -417,6 +457,18 @@ async function tick() {
   requestAnimationFrame(tick);
 }
 
+$('addStamp').onclick = async () => {
+  try {
+    const { card, warning } = await api('addPoints', { session, token });
+    renderCard(card, 10);
+    say(warning ?? 'Stamp added.');
+    await load(true);
+  } catch (err) {
+    if (err.message === 'Please log in again.') loggedOut();
+    else say(err.message);
+  }
+};
+
 $('addPoints').onclick = async () => {
   const amount = Number($('awardAmount').value);
   try {
@@ -430,17 +482,21 @@ $('addPoints').onclick = async () => {
   }
 };
 
-$('redeem').onclick = async () => {
+async function redeemReward(rewardId) {
   try {
-    const { card, warning } = await api('redeem', { session, token });
+    const { card, redeemedReward, warning } = await api('redeem', { session, token, rewardId });
     renderCard(card, 0);
-    say(warning ?? `Reward redeemed (${fmtPts(shop.goal)} used, ${fmtPts(card.points)} left).`);
+    say(warning ?? (isStamps(shop)
+      ? `Redeemed "${redeemedReward.name}".`
+      : `Redeemed "${redeemedReward.name}" (-${fmtPts(redeemedReward.cost)}, ${fmtPts(card.points)} left).`));
     await load(true);
   } catch (err) {
     if (err.message === 'Please log in again.') loggedOut();
     else say(err.message);
   }
-};
+}
+
+$('redeemStamp').onclick = () => redeemReward();
 
 try { session = sessionStorage.getItem('staff'); } catch {}
 if (session) load();

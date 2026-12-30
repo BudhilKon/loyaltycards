@@ -6,23 +6,41 @@ export async function api(action, data) {
   if (!r.ok) throw new Error(j.error);
   return j;
 }
+export const isStamps = shop => shop?.programType === 'stamps';
 export const fmtPts = n => `${Number(n ?? 0).toLocaleString()} pts`;
+export const fmtBalance = (n, shop) => isStamps(shop) ? `${Number(n ?? 0)}/${shop.goal}` : fmtPts(n);
+export const shopRewardsSummary = shop => {
+  if (isStamps(shop)) return `${shop.goal} stamps = ${shop.reward}`;
+  const list = shop.rewards?.length ? shop.rewards : [{ name: shop.reward, cost: shop.goal }];
+  if (list.length === 1) return `${list[0].cost.toLocaleString()} pts = ${list[0].name}`;
+  return `${list.length} rewards · from ${list[0].cost.toLocaleString()} pts`;
+};
+export const shopRewards = shop => {
+  if (isStamps(shop)) return [{ id: 'default', name: shop.reward, cost: shop.goal }];
+  if (Array.isArray(shop.rewards) && shop.rewards.length) return [...shop.rewards].sort((a, b) => a.cost - b.cost);
+  return [{ id: 'default', name: shop.reward, cost: shop.goal }];
+};
 export const isToday = d => {
   if (!d) return false;
   const a = new Date(d), b = new Date();
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 };
-export const isAlmostReady = (c, goal) => c.points > 0 && c.points < goal && (c.points / goal) >= 0.75;
+export const isAlmostReady = (c, shop) => {
+  const goal = shop.goal;
+  if (c.points <= 0 || c.points >= goal) return false;
+  return isStamps(shop) ? (goal - c.points) <= 2 : (c.points / goal) >= 0.75;
+};
 const withinDays = (d, days) => Boolean(d) && (Date.now() - Date.parse(d)) <= days * 86400e3;
-export function filterAndSortCustomers(customers, goal, opts) {
+export function filterAndSortCustomers(customers, shop, opts) {
+  const goal = shop.goal;
   const q = (opts.query ?? '').trim().toLowerCase();
   const minP = opts.minPoints !== '' && opts.minPoints != null ? Number(opts.minPoints) : null;
   const maxP = opts.maxPoints !== '' && opts.maxPoints != null ? Number(opts.maxPoints) : null;
   const filtered = customers.filter(c => {
     if (q && !c.name.toLowerCase().includes(q) && !(c.phone ?? '').toLowerCase().includes(q)) return false;
     if (opts.progress === 'ready' && c.points < goal) return false;
-    if (opts.progress === 'almost' && !isAlmostReady(c, goal)) return false;
-    if (opts.progress === 'building' && (c.points <= 0 || c.points >= goal || isAlmostReady(c, goal))) return false;
+    if (opts.progress === 'almost' && !isAlmostReady(c, shop)) return false;
+    if (opts.progress === 'building' && (c.points <= 0 || c.points >= goal || isAlmostReady(c, shop))) return false;
     if (opts.progress === 'empty' && c.points > 0) return false;
     if (opts.redeemed === 'yes' && c.redeemed <= 0) return false;
     if (opts.redeemed === 'no' && c.redeemed > 0) return false;
@@ -54,6 +72,14 @@ export function filterAndSortCustomers(customers, goal, opts) {
   };
   return [...filtered].sort(sorters[opts.sort] ?? sorters.newest);
 }
+export function dots(el, n, goal) {
+  el.replaceChildren(...Array.from({ length: goal }, (_, i) => {
+    const d = document.createElement('div');
+    d.className = i < n ? 'dot on' : 'dot';
+    d.textContent = i < n ? '✂' : '';
+    return d;
+  }));
+}
 export const isDarkColor = hex => {
   const n = parseInt(String(hex).slice(1), 16);
   if (Number.isNaN(n)) return true;
@@ -62,6 +88,7 @@ export const isDarkColor = hex => {
 };
 export function renderProgressChart(bodyEl, avgEl, customers, shop, activeProgress, onSelect) {
   const total = customers.length;
+  const stamps = isStamps(shop);
   if (!total) {
     avgEl.textContent = '';
     const empty = document.createElement('p');
@@ -71,14 +98,16 @@ export function renderProgressChart(bodyEl, avgEl, customers, shop, activeProgre
     bodyEl.replaceChildren(empty);
     return;
   }
-  const avg = Math.round(customers.reduce((n, c) => n + c.points, 0) / total);
-  avgEl.textContent = `Avg ${avg.toLocaleString()}/${shop.goal.toLocaleString()} pts`;
+  const avgRaw = customers.reduce((n, c) => n + c.points, 0) / total;
+  avgEl.textContent = stamps
+    ? `Avg ${avgRaw.toFixed(1)}/${shop.goal} stamps`
+    : `Avg ${Math.round(avgRaw).toLocaleString()}/${shop.goal.toLocaleString()} pts`;
   const accent = isDarkColor(shop.color) ? '#93c5fd' : shop.color;
   const stages = [
     { key: 'ready', label: 'Reward ready', color: '#8be296', count: customers.filter(c => c.points >= shop.goal).length },
-    { key: 'almost', label: 'Almost ready', color: '#f0c05a', count: customers.filter(c => isAlmostReady(c, shop.goal)).length },
-    { key: 'building', label: 'In progress', color: accent, count: customers.filter(c => c.points > 0 && c.points < shop.goal && !isAlmostReady(c, shop.goal)).length },
-    { key: 'empty', label: 'No points', color: '#6b7280', count: customers.filter(c => c.points === 0).length }
+    { key: 'almost', label: 'Almost ready', color: '#f0c05a', count: customers.filter(c => isAlmostReady(c, shop)).length },
+    { key: 'building', label: 'In progress', color: accent, count: customers.filter(c => c.points > 0 && c.points < shop.goal && !isAlmostReady(c, shop)).length },
+    { key: 'empty', label: stamps ? 'No stamps' : 'No points', color: '#6b7280', count: customers.filter(c => c.points === 0).length }
   ];
   const stacked = document.createElement('div');
   stacked.className = 'stacked-bar';
@@ -127,10 +156,12 @@ export function renderProgressChart(bodyEl, avgEl, customers, shop, activeProgre
   bodyEl.replaceChildren(stacked, rows);
 }
 export function buildCustomerCard(c, shop, dayFn, extraEl = null) {
+  const stamps = isStamps(shop);
+  const rewards = shopRewards(shop);
+  const unlocked = rewards.filter(r => c.points >= r.cost).length;
+  const full = unlocked >= 1;
   const li = document.createElement('li');
   li.className = 'shop-card';
-  const rewardsAvailable = Math.floor(c.points / shop.goal);
-  const full = rewardsAvailable >= 1;
   const head = document.createElement('div');
   head.className = 'row-between';
   const name = document.createElement('strong');
@@ -138,24 +169,92 @@ export function buildCustomerCard(c, shop, dayFn, extraEl = null) {
   const status = document.createElement('span');
   if (full) {
     status.className = 'pill-ready';
-    const mult = rewardsAvailable > 1 ? `${rewardsAvailable}× ` : '';
-    status.textContent = `${fmtPts(c.points)} · ${mult}Reward ready`;
+    if (stamps) status.textContent = `${c.points}/${shop.goal} · Reward ready`;
+    else if (rewards.length > 1) status.textContent = `${fmtPts(c.points)} · ${unlocked} reward${unlocked === 1 ? '' : 's'} unlocked`;
+    else {
+      const mult = Math.floor(c.points / shop.goal);
+      status.textContent = `${fmtPts(c.points)} · ${mult > 1 ? `${mult}× ` : ''}Reward ready`;
+    }
   } else {
     status.className = 'badge';
-    status.textContent = `${c.points.toLocaleString()}/${shop.goal.toLocaleString()} pts`;
+    status.textContent = stamps ? `${c.points}/${shop.goal}` : `${c.points.toLocaleString()}/${shop.goal.toLocaleString()} pts`;
   }
   head.append(name, status);
   const bar = document.createElement('div');
   bar.className = 'progress';
   const fill = document.createElement('div');
-  fill.style.width = `${Math.min(100, Math.round((c.points / shop.goal) * 100))}%`;
+  const target = !stamps ? (rewards.find(r => c.points < r.cost)?.cost ?? shop.goal) : shop.goal;
+  fill.style.width = `${Math.min(100, Math.round((c.points / target) * 100))}%`;
   fill.style.background = full ? '#8be296' : (isDarkColor(shop.color) ? '#f4f4f4' : shop.color);
   bar.append(fill);
   const phone = document.createElement('small');
   phone.textContent = `Phone: ${c.phone || 'not provided'}`;
   const info = document.createElement('small');
-  info.textContent = `Last earned: ${dayFn(c.lastPoints)} · Joined: ${dayFn(c.joined)} · Redeemed: ${c.redeemed}`;
+  const lastLabel = stamps ? 'Last stamp' : 'Last earned';
+  info.textContent = `${lastLabel}: ${dayFn(c.lastPoints)} · Joined: ${dayFn(c.joined)} · Redeemed: ${c.redeemed}`;
   li.append(head, bar, phone, info);
   if (extraEl) li.append(extraEl);
   return li;
+}
+export function renderRewardsTierList(el, shop, balance = null, onRedeem = null) {
+  const list = shopRewards(shop);
+  el.replaceChildren(...list.map(r => {
+    const row = document.createElement('div');
+    const unlocked = balance !== null && balance >= r.cost;
+    row.className = `reward-tier${unlocked ? ' unlocked' : ''}`;
+    const info = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = r.name;
+    const cost = document.createElement('small');
+    cost.textContent = balance === null
+      ? `${r.cost.toLocaleString()} pts`
+      : unlocked
+      ? `${r.cost.toLocaleString()} pts · ${fmtPts(balance - r.cost)} kept after redeeming`
+      : `${r.cost.toLocaleString()} pts · ${(r.cost - balance).toLocaleString()} pts to go`;
+    info.append(name, cost);
+    row.append(info);
+    if (onRedeem) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `btn-sm${unlocked ? ' btn-ready' : ' btn-secondary'}`;
+      btn.textContent = unlocked ? `Redeem (-${r.cost.toLocaleString()})` : 'Locked';
+      btn.disabled = !unlocked;
+      btn.onclick = () => onRedeem(r);
+      row.append(btn);
+    } else if (balance !== null) {
+      const tag = document.createElement('span');
+      tag.className = unlocked ? 'pill-ready' : 'badge';
+      tag.textContent = unlocked ? 'Ready' : `${(r.cost - balance).toLocaleString()} left`;
+      row.append(tag);
+    }
+    return row;
+  }));
+}
+export function applyDashboardLabels(shop) {
+  const stamps = isStamps(shop);
+  $('statBalanceLabel').textContent = stamps ? 'Active stamps' : 'Active points';
+  $('chartTitle').textContent = stamps ? 'Stamp progress breakdown' : 'Points progress breakdown';
+  $('filterToday').textContent = stamps ? 'Stamped today' : 'Earned today';
+  $('sortPointsDesc').textContent = stamps ? 'Sort: Most stamps' : 'Sort: Most points';
+  $('sortPointsAsc').textContent = stamps ? 'Sort: Fewest stamps' : 'Sort: Fewest points';
+  $('sortEarnedDesc').textContent = stamps ? 'Sort: Recently stamped' : 'Sort: Recently earned';
+  $('sortEarnedAsc').textContent = stamps ? 'Sort: Least recently stamped' : 'Sort: Least recently earned';
+  $('fLastPointsLabel').textContent = stamps ? 'Last stamp' : 'Last earned';
+  $('fLastPointsNever').textContent = stamps ? 'Never stamped' : 'Never earned';
+  $('fRangeLabel').textContent = stamps ? 'Stamps range' : 'Points range';
+  $('fProgress').options[4].textContent = stamps ? 'Empty card (0 stamps)' : 'No points (0 pts)';
+  if (stamps) {
+    $('fProgress').options[1].textContent = `Reward ready (${shop.goal}/${shop.goal})`;
+    $('fProgress').options[2].textContent = shop.goal <= 2 ? 'Almost ready (1 left)' : 'Almost ready (1–2 left)';
+    $('fProgress').options[3].textContent = shop.goal > 3 ? `In progress (1–${shop.goal - 3})` : 'In progress';
+    $('fMinPoints').max = shop.goal;
+    $('fMaxPoints').max = shop.goal;
+  } else {
+    const minAlmost = Math.max(1, Math.ceil(shop.goal * 0.75));
+    $('fProgress').options[1].textContent = `Reward ready (${shop.goal.toLocaleString()}+ pts)`;
+    $('fProgress').options[2].textContent = minAlmost < shop.goal ? `Almost ready (${minAlmost}–${shop.goal - 1} pts)` : 'Almost ready (75%+)';
+    $('fProgress').options[3].textContent = minAlmost > 1 ? `In progress (1–${minAlmost - 1} pts)` : 'In progress';
+    $('fMinPoints').removeAttribute('max');
+    $('fMaxPoints').removeAttribute('max');
+  }
 }

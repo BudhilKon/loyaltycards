@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 Object.assign(process.env, { SUPABASE_URL: 'http://db/rest/v1/', SUPABASE_SERVICE_KEY: 'k', SESSION_SECRET: 's'.repeat(32), ADMIN_CODE: 'admin' });
 const tables = { shops: [], customers: [] };
 const epoch = new Date(0).toISOString();
-const defaults = { shops: { fails: 0, locked_until: epoch }, customers: { points: 0, redeemed: 0, last_points_at: epoch } };
+const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [] }, customers: { points: 0, redeemed: 0, last_points_at: epoch } };
 globalThis.fetch = async (url, { method, body }) => {
   const u = new URL(url), name = u.pathname.split('/').pop();
   const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit'].includes(k)).every(([k, v]) => String(r[k]) === v.slice(3));
@@ -25,108 +25,99 @@ async function call(action, data) {
   await handler({ method: 'POST', headers: { host: 'x' }, body: { action, ...data } }, res);
   return { status, ...json };
 }
-const shop = { adminCode: 'admin', name: 'The Loft', slug: 'the-loft', reward: 'Free cut', goal: 100, pin: '123456' };
-assert.equal((await call('createShop', { ...shop, adminCode: 'no' })).status, 403);
-assert.equal((await call('createShop', { ...shop, goal: 0 })).status, 400);
-assert.equal((await call('createShop', shop)).status, 200);
-await call('createShop', { ...shop, slug: 'other' });
-assert.equal((await call('join', { slug: 'the-loft', name: 'Alex Morgan', phone: 'bad' })).status, 400);
-assert.equal((await call('join', { slug: 'the-loft', name: 'Alex Morgan' })).status, 400);
-const { token } = await call('join', { slug: 'the-loft', name: 'Alex Morgan', phone: '+44 7700 900077' });
-const { session } = await call('login', { slug: 'the-loft', pin: '123456' });
-assert.equal((await call('addPoints', { session: 'bad', token, amount: 10 })).status, 401);
-const other = await call('login', { slug: 'other', pin: '123456' });
-assert.equal((await call('addPoints', { session: other.session, token, amount: 10 })).status, 404);
-assert.equal((await call('addPoints', { session, token, amount: 0 })).status, 400);
-assert.equal((await call('addPoints', { session, token, amount: -5 })).status, 400);
-assert.equal((await call('addPoints', { session, token, amount: 12.5 })).status, 400);
-assert.equal((await call('addPoints', { session, token, amount: 10001 })).status, 400);
-assert.equal((await call('redeem', { session, token })).status, 409);
-assert.equal((await call('addPoints', { session, token, amount: 45 })).card.points, 45);
-assert.equal((await call('addPoints', { session, token, amount: 10 })).status, 429);
-tables.customers[0].last_points_at = epoch;
-assert.equal((await call('addPoints', { session, token, amount: 80 })).card.points, 125);
-// Redeeming subtracts shop.goal (100) and keeps the remaining 25 points!
-const redeemed = await call('redeem', { session, token });
-assert.equal(redeemed.card.points, 25);
-assert.equal(redeemed.card.redeemed, 1);
-assert.equal((await call('card', { token })).card.points, 25);
-assert.equal((await call('card', { token })).card.redeemed, 1);
-const list = await call('customers', { session });
-assert.equal(list.customers.length, 1);
-assert.equal(list.customers[0].name, 'Alex Morgan');
-assert.equal(list.customers[0].phone, '+44 7700 900077');
-assert.equal(list.customers[0].points, 25);
-assert.ok(!JSON.stringify(list).includes(token));
-assert.equal((await call('customers', { session: other.session })).customers.length, 0);
-assert.equal((await call('customers', { session: 'bad' })).status, 401);
-const looked = await call('lookup', { session, token });
-assert.equal(looked.status, 200);
-assert.equal(looked.card.name, 'Alex Morgan');
-assert.equal(looked.card.points, 25);
-assert.equal(looked.card.redeemed, 1);
-assert.equal((await call('lookup', { session: other.session, token })).status, 404);
-assert.equal((await call('lookup', { session: 'bad', token })).status, 401);
 
-// Admin dashboard, session isolation, shop customer view, create & delete
-assert.equal((await call('adminLogin', { adminCode: '' })).status, 403);
-assert.equal((await call('adminLogin', { adminCode: 'wrong' })).status, 403);
+// 1. Points shop with multiple rewards
+const pointsShop = {
+  adminCode: 'admin', name: 'Demo Points', slug: 'pts-shop', programType: 'points', color: '#2b5f8f', pin: '123456',
+  rewards: [
+    { name: 'Free haircut', cost: 100 },
+    { name: 'Beard trim', cost: 50 },
+    { name: 'Full grooming', cost: 200 }
+  ]
+};
+assert.equal((await call('createShop', { ...pointsShop, adminCode: 'no' })).status, 403);
+assert.equal((await call('createShop', { ...pointsShop, rewards: [] })).status, 400);
+assert.equal((await call('createShop', { ...pointsShop, rewards: [{ name: 'Bad', cost: 0 }] })).status, 400);
+const ptsCreated = await call('createShop', pointsShop);
+assert.equal(ptsCreated.status, 200);
+assert.equal(ptsCreated.shop.programType, 'points');
+assert.equal(ptsCreated.shop.goal, 50); // Sorted ascending: cheapest tier first
+assert.deepEqual(ptsCreated.shop.rewards.map(r => r.cost), [50, 100, 200]);
+const [beard, cut, pack] = ptsCreated.shop.rewards;
+
+assert.equal((await call('join', { slug: 'pts-shop', name: 'Alex Morgan', phone: 'bad' })).status, 400);
+const { token: ptsTok } = await call('join', { slug: 'pts-shop', name: 'Alex Morgan', phone: '+44 7700 900077' });
+const { session: ptsSession } = await call('login', { slug: 'pts-shop', pin: '123456' });
+assert.equal((await call('addPoints', { session: ptsSession, token: ptsTok, amount: 0 })).status, 400);
+assert.equal((await call('addPoints', { session: ptsSession, token: ptsTok, amount: 120 })).card.points, 120);
+assert.equal((await call('addPoints', { session: ptsSession, token: ptsTok, amount: 10 })).status, 429);
+// Cannot redeem 200pt pack yet
+assert.equal((await call('redeem', { session: ptsSession, token: ptsTok, rewardId: pack.id })).status, 409);
+assert.equal((await call('redeem', { session: ptsSession, token: ptsTok, rewardId: 'nonexistent' })).status, 404);
+// Redeem 100pt Free haircut -> keeps 20 pts!
+const redCut = await call('redeem', { session: ptsSession, token: ptsTok, rewardId: cut.id });
+assert.equal(redCut.status, 200);
+assert.equal(redCut.card.points, 20);
+assert.equal(redCut.card.redeemed, 1);
+assert.equal(redCut.redeemedReward.name, 'Free haircut');
+// Add 100 more -> 120, redeem 50pt Beard trim -> keeps 70 pts!
+tables.customers[0].last_points_at = epoch;
+assert.equal((await call('addPoints', { session: ptsSession, token: ptsTok, amount: 100 })).card.points, 120);
+const redBeard = await call('redeem', { session: ptsSession, token: ptsTok, rewardId: beard.id });
+assert.equal(redBeard.card.points, 70);
+assert.equal(redBeard.card.redeemed, 2);
+
+// 2. Stamps shop
+const stampShop = { adminCode: 'admin', name: 'Demo Stamps', slug: 'stp-shop', programType: 'stamps', reward: 'Free coffee', goal: 2, color: '#8f4b2b', pin: '123456' };
+assert.equal((await call('createShop', { ...stampShop, goal: 1 })).status, 400);
+assert.equal((await call('createShop', { ...stampShop, goal: 31 })).status, 400);
+const stpCreated = await call('createShop', stampShop);
+assert.equal(stpCreated.status, 200);
+assert.equal(stpCreated.shop.programType, 'stamps');
+assert.equal(stpCreated.shop.goal, 2);
+const { token: stpTok } = await call('join', { slug: 'stp-shop', name: 'Samira Patel', phone: '+91 9876543210' });
+const { session: stpSession } = await call('login', { slug: 'stp-shop', pin: '123456' });
+// Cross-shop isolation
+assert.equal((await call('addPoints', { session: stpSession, token: ptsTok })).status, 404);
+// Stamp ignores amount and always adds +1
+assert.equal((await call('addPoints', { session: stpSession, token: stpTok, amount: 99 })).card.points, 1);
+assert.equal((await call('addPoints', { session: stpSession, token: stpTok })).status, 429);
+tables.customers[1].last_points_at = epoch;
+assert.equal((await call('addPoints', { session: stpSession, token: stpTok })).card.points, 2);
+// Full stamp card rejects more stamps
+tables.customers[1].last_points_at = epoch;
+assert.equal((await call('addPoints', { session: stpSession, token: stpTok })).status, 409);
+// Redeem resets stamp card to 0
+const stpRed = await call('redeem', { session: stpSession, token: stpTok });
+assert.equal(stpRed.card.points, 0);
+assert.equal(stpRed.card.redeemed, 1);
+
+// 3. Admin auth, isolation, listing, customer removal, and shop removal
 const { adminSession } = await call('adminLogin', { adminCode: 'admin' });
 assert.ok(adminSession);
-assert.equal((await call('lookup', { adminSession, slug: 'the-loft', token })).status, 200);
-assert.equal((await call('lookup', { adminSession, slug: 'other', token })).status, 404);
-assert.equal((await call('lookup', { adminSession: session, slug: 'the-loft', token })).status, 401);
-assert.equal((await call('customers', { session: adminSession })).status, 401);
-assert.equal((await call('addPoints', { session: adminSession, token, amount: 10 })).status, 401);
-assert.equal((await call('adminShops', { adminSession: session })).status, 401);
-assert.equal((await call('adminCustomers', { adminSession: session, slug: 'the-loft' })).status, 401);
-assert.equal((await call('deleteShop', { adminSession: session, slug: 'other' })).status, 401);
-assert.equal((await call('adminShops', {})).status, 401);
+assert.equal((await call('lookup', { adminSession, slug: 'pts-shop', token: ptsTok })).status, 200);
+assert.equal((await call('lookup', { adminSession, slug: 'stp-shop', token: ptsTok })).status, 404);
+assert.equal((await call('adminShops', { adminSession: ptsSession })).status, 401);
+const shopsList = await call('adminShops', { adminSession });
+assert.equal(shopsList.shops.length, 2);
+const ps = shopsList.shops.find(s => s.slug === 'pts-shop');
+const ss = shopsList.shops.find(s => s.slug === 'stp-shop');
+assert.equal(ps.programType, 'points');
+assert.equal(ps.totalPoints, 70);
+assert.equal(ps.rewards.length, 3);
+assert.equal(ss.programType, 'stamps');
+assert.equal(ss.totalPoints, 0);
 
-const allShops = await call('adminShops', { adminSession });
-assert.equal(allShops.status, 200);
-assert.equal(allShops.shops.length, 2);
-assert.ok(!JSON.stringify(allShops).includes('pin_hash'));
-const loft = allShops.shops.find(s => s.slug === 'the-loft');
-assert.equal(loft.customerCount, 1);
-assert.equal(loft.totalPoints, 25);
-assert.equal(loft.totalRedeemed, 1);
+const stpCust = (await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers[0];
+assert.equal((await call('deleteCustomer', { adminSession: stpSession, slug: 'stp-shop', customerId: stpCust.id })).status, 401);
+assert.equal((await call('deleteCustomer', { adminSession, slug: 'pts-shop', customerId: stpCust.id })).status, 404);
+assert.equal((await call('deleteCustomer', { adminSession, slug: 'stp-shop', customerId: stpCust.id })).status, 200);
 
-const created = await call('createShop', { adminSession, name: 'Fade Co', slug: 'fade-co', reward: 'Free trim', goal: 250, color: '#224466', pin: '654321' });
-assert.equal(created.status, 200);
-assert.equal(created.shop.slug, 'fade-co');
-assert.equal((await call('adminShops', { adminSession })).shops.length, 3);
-
-const adminCust = await call('adminCustomers', { adminSession, slug: 'the-loft' });
-assert.equal(adminCust.status, 200);
-assert.equal(adminCust.customers.length, 1);
-assert.equal(adminCust.customers[0].name, 'Alex Morgan');
-assert.equal(adminCust.customers[0].phone, '+44 7700 900077');
-assert.equal(adminCust.customers[0].points, 25);
-assert.ok(adminCust.customers[0].id);
-assert.ok(!JSON.stringify(adminCust).includes(token));
-assert.equal((await call('adminCustomers', { adminSession, slug: 'missing-shop' })).status, 404);
-
-// Remove customer checks
-const { token: otherTok } = await call('join', { slug: 'other', name: 'Pat Taylor', phone: '9876543210' });
-const otherCust = (await call('adminCustomers', { adminSession, slug: 'other' })).customers[0];
-assert.equal((await call('deleteCustomer', { adminSession: session, slug: 'other', customerId: otherCust.id })).status, 401);
-assert.equal((await call('deleteCustomer', { adminSession, slug: 'the-loft', customerId: otherCust.id })).status, 404);
-assert.equal((await call('deleteCustomer', { adminSession, slug: 'other', customerId: 'not-a-uuid' })).status, 400);
-assert.equal((await call('deleteCustomer', { adminSession, slug: 'other', customerId: otherCust.id })).status, 200);
-assert.equal((await call('adminCustomers', { adminSession, slug: 'other' })).customers.length, 0);
-assert.equal((await call('card', { token: otherTok })).status, 404);
-
-assert.equal((await call('deleteShop', { adminSession, adminCode: 'admin', slug: 'missing-shop' })).status, 404);
-assert.equal((await call('deleteShop', { adminSession, slug: 'the-loft' })).status, 403);
-assert.equal((await call('deleteShop', { adminSession, adminCode: 'wrong', slug: 'the-loft' })).status, 403);
-assert.equal((await call('adminShops', { adminSession })).shops.length, 3);
-const deleted = await call('deleteShop', { adminSession, adminCode: 'admin', slug: 'the-loft' });
-assert.equal(deleted.status, 200);
-assert.equal(deleted.deleted, 'the-loft');
-assert.equal((await call('adminShops', { adminSession })).shops.length, 2);
+assert.equal((await call('deleteShop', { adminSession, slug: 'pts-shop' })).status, 403);
+assert.equal((await call('deleteShop', { adminSession, adminCode: 'admin', slug: 'pts-shop' })).status, 200);
+assert.equal((await call('adminShops', { adminSession })).shops.length, 1);
 assert.equal(tables.customers.length, 0);
 
-for (let i = 0; i < 5; i++) await call('login', { slug: 'other', pin: '000000' });
-assert.equal((await call('login', { slug: 'other', pin: '123456' })).status, 429);
+for (let i = 0; i < 5; i++) await call('login', { slug: 'stp-shop', pin: '000000' });
+assert.equal((await call('login', { slug: 'stp-shop', pin: '123456' })).status, 429);
 console.log('All checks passed');

@@ -71,5 +71,17 @@ a.btn-inline{border:1px solid #555;border-radius:8px;padding:7px 12px;font-size:
 .presets{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .presets button{width:auto;margin:0;padding:6px 11px;font-size:.82rem;border-radius:8px;background:#222;color:#f4f4f4;border:1px solid #444;font-weight:600}
 .presets button:hover{background:#303030;border-color:#666}
+.dots{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.dot{width:36px;height:36px;border-radius:50%;border:2px dashed #777;display:grid;place-items:center}
+.dot.on{background:#f4f4f4;color:#111;border:0}
+.reward-tiers{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.reward-tier{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #333;border-radius:10px;padding:10px 12px;background:#1b1b1b}
+.reward-tier.unlocked{border-color:#3c7344;background:#162519}
+.reward-tier small{display:block;color:#aaa}
+.reward-builder-row{display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:center;margin:8px 0}
+.reward-builder-row input{padding:10px}
+@media(max-width:460px){.reward-builder-row{grid-template-columns:1fr 90px auto}}
+.badge-points{color:#93c5fd;border-color:#2b5f8f;background:#132336}
+.badge-stamps{color:#f5c28b;border-color:#8f4b2b;background:#2b1a12}
 img.hero,video{width:100%;border-radius:12px;margin-top:10px}.qr{background:#fff;padding:16px;border-radius:12px;width:220px;margin:12px auto}
 .qr svg{display:block;width:100%;height:auto}#msg{min-height:1.5em;margin-top:12px}a{color:#fff}[hidden]{display:none!important}
