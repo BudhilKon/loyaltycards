@@ -258,8 +258,14 @@ export function renderInteractiveCharts(bodyEl, avgEl, customers, shop, opts, ha
       const q2 = Math.max(q1 + 1, Math.round(g * 0.5));
       const q3 = Math.max(q2 + 1, Math.round(g * 0.75));
       buckets = [
-        { label: '0', min: 0, max: 0, full: false, count: customers.filter(c => c.points === 0).length },
-        { label: `1–${q1 - 1}`, min: 1, max: q1 - 1, full: false, count: customers.filter(c => c.points >= 1 && c.points <= q1 - 1).length },
+        ...(stamps
+          ? [
+              { label: '0', min: 0, max: 0, full: false, count: customers.filter(c => c.points === 0).length },
+              { label: `1–${q1 - 1}`, min: 1, max: q1 - 1, full: false, count: customers.filter(c => c.points >= 1 && c.points <= q1 - 1).length }
+            ]
+          : [
+              { label: `0–${q1 - 1}`, min: 0, max: q1 - 1, full: false, count: customers.filter(c => c.points >= 0 && c.points <= q1 - 1).length }
+            ]),
         { label: `${q1}–${q2 - 1}`, min: q1, max: q2 - 1, full: false, count: customers.filter(c => c.points >= q1 && c.points <= q2 - 1).length },
         { label: `${q2}–${q3 - 1}`, min: q2, max: q3 - 1, full: false, count: customers.filter(c => c.points >= q2 && c.points <= q3 - 1).length },
         { label: `${q3}–${g - 1}`, min: q3, max: g - 1, full: false, almost: true, count: customers.filter(c => c.points >= q3 && c.points <= g - 1).length },
