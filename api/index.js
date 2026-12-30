@@ -296,6 +296,21 @@ const actions = {
     if (oldPath && oldPath !== newPath) await deleteLogo(oldPath);
     return { shop: publicShop(updated) };
   },
+  async getAbout() {
+    const row = await one('site_settings?key=eq.about_developer');
+    return { about: row?.value ?? '' };
+  },
+  async updateAbout(b) {
+    requireAdmin(b);
+    const value = String(b.about ?? '').trim();
+    if (value.length > 1000) fail(400, 'About developer text must be up to 1,000 characters.');
+    const existing = await one('site_settings?key=eq.about_developer');
+    const now = new Date().toISOString();
+    const [row] = existing
+      ? await db('PATCH', 'site_settings?key=eq.about_developer', { value, updated_at: now })
+      : await db('POST', 'site_settings', { key: 'about_developer', value, updated_at: now });
+    return { about: row.value };
+  },
   async addPoints(b) {
     const { shop, customer } = await staffCard(b);
     const isStamps = shopProgram(shop) === 'stamps';

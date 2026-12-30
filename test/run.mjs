@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 Object.assign(process.env, { SUPABASE_URL: 'http://db/rest/v1/', SUPABASE_SERVICE_KEY: 'k', SESSION_SECRET: 's'.repeat(32), ADMIN_CODE: 'admin' });
-const tables = { shops: [], customers: [] };
+const tables = { shops: [], customers: [], site_settings: [] };
 const storage = new Map();
 const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const TINY_PNG_2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 const epoch = new Date(0).toISOString();
-const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [], rewards_updated_at: null, logo_path: null }, customers: { points: 0, redeemed: 0, last_points_at: epoch } };
+const defaults = { shops: { fails: 0, locked_until: epoch, program_type: 'points', rewards: [], rewards_updated_at: null, logo_path: null }, customers: { points: 0, redeemed: 0, last_points_at: epoch }, site_settings: {} };
 globalThis.fetch = async (url, { method, body }) => {
   const u = new URL(url);
   if (u.pathname.startsWith('/storage/v1/object/shop-logos/')) {
@@ -193,4 +193,14 @@ assert.equal(tables.customers.length, 0);
 
 for (let i = 0; i < 5; i++) await call('login', { slug: 'stp-shop', pin: '000000' });
 assert.equal((await call('login', { slug: 'stp-shop', pin: '123456' })).status, 429);
+
+// 6. About developer setting (public read, admin-only write)
+assert.equal((await call('getAbout', {})).about, '');
+assert.equal((await call('updateAbout', { about: 'Nope' })).status, 401);
+assert.equal((await call('updateAbout', { adminSession: stpSession, about: 'Nope' })).status, 401);
+assert.equal((await call('updateAbout', { adminSession, about: 'a'.repeat(1001) })).status, 400);
+assert.equal((await call('updateAbout', { adminSession, about: 'Built by Budhil' })).about, 'Built by Budhil');
+assert.equal((await call('getAbout', {})).about, 'Built by Budhil');
+assert.equal((await call('updateAbout', { adminSession, about: '  ' })).about, '');
+assert.equal((await call('getAbout', {})).about, '');
 console.log('All checks passed');

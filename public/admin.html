@@ -71,6 +71,25 @@
   </div>
 
   <ul id="shopsList"></ul>
+
+  <div class="panel" id="aboutAdminPanel">
+    <div class="row-between">
+      <h2 style="margin:0">About developer</h2>
+      <button type="button" id="toggleAboutBtn" class="btn-sm btn-secondary">Edit</button>
+    </div>
+    <div id="aboutAdminBody" hidden style="margin-top:10px;padding-top:10px;border-top:1px solid #333">
+      <p class="muted" style="margin-top:0">Shown in the bottom-centre panel on the launch page. Leave blank to hide it.</p>
+      <form id="aboutForm">
+        <label for="aboutInput" style="margin-top:4px">Text</label>
+        <textarea id="aboutInput" maxlength="1000" placeholder="e.g. Built by Budhil · Contact: you@example.com"></textarea>
+        <small id="aboutCount" class="muted" style="display:block;text-align:right">0 / 1000</small>
+        <div class="row" style="margin:8px 0 0">
+          <button type="submit" id="saveAboutBtn" class="btn-sm">Save</button>
+          <button type="button" id="cancelAboutBtn" class="btn-sm btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </section>
 
 <section id="shopView" hidden>
@@ -460,6 +479,7 @@ function signOut(message = '') {
   $('createdCard').hidden = true;
   $('shopQrPanel').hidden = true;
   $('found').hidden = true;
+  closeAboutEditor();
   $('toggleQr').textContent = 'Show QR code';
   document.title = 'Admin panel';
   resetFilterInputs();
@@ -797,6 +817,10 @@ async function loadShops(keepMsg = false) {
     renderShops();
     setScreen('dashboard');
     if (!keepMsg) say('');
+    api('getAbout', {}).then(a => {
+      $('aboutInput').value = a.about ?? '';
+      $('aboutCount').textContent = `${$('aboutInput').value.length} / 1000`;
+    }).catch(() => {});
   } catch (err) {
     if (err.message === 'Please log in again.') signOut('Please log in again.');
     else say(err.message);
@@ -1072,6 +1096,35 @@ async function redeemReward(rewardId) {
 }
 
 $('redeemStamp').onclick = () => redeemReward();
+function closeAboutEditor() {
+  $('aboutAdminBody').hidden = true;
+  $('toggleAboutBtn').hidden = false;
+}
+$('toggleAboutBtn').onclick = () => {
+  $('aboutCount').textContent = `${$('aboutInput').value.length} / 1000`;
+  $('aboutAdminBody').hidden = false;
+  $('toggleAboutBtn').hidden = true;
+  $('aboutInput').focus();
+};
+$('cancelAboutBtn').onclick = () => { closeAboutEditor(); say(''); };
+$('aboutInput').oninput = () => { $('aboutCount').textContent = `${$('aboutInput').value.length} / 1000`; };
+$('aboutForm').onsubmit = async e => {
+  e.preventDefault();
+  $('saveAboutBtn').disabled = true;
+  say('Saving…');
+  try {
+    const r = await api('updateAbout', { adminSession, about: $('aboutInput').value });
+    $('aboutInput').value = r.about;
+    $('aboutCount').textContent = `${r.about.length} / 1000`;
+    closeAboutEditor();
+    say(r.about ? 'About developer updated.' : 'About developer panel hidden.');
+  } catch (err) {
+    if (err.message === 'Please log in again.') signOut('Please log in again.');
+    else say(err.message);
+  } finally {
+    $('saveAboutBtn').disabled = false;
+  }
+};
 function closeLogoEditor() {
   pendingLogo = null;
   $('logoFile').value = '';

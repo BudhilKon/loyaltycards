@@ -85,6 +85,10 @@ a.btn-inline{border:1px solid #555;border-radius:8px;padding:7px 12px;font-size:
 .badge-stamps{color:#f5c28b;border-color:#8f4b2b;background:#2b1a12}
 .logo-preview{width:auto;max-width:100%;max-height:180px;height:auto;border-radius:10px;margin:8px 0;display:block}
 .shop-thumb{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:none;display:block}
+textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #555;font:inherit;background:#1d1d1d;color:#fff;resize:vertical;min-height:90px}
+.about-panel{max-width:420px;margin:32px auto 8px;padding:14px 16px;border:1px solid #2b2b2b;border-radius:12px;background:#161616;text-align:center}
+.about-panel h2{margin:0 0 6px;font-size:.82rem;text-transform:uppercase;letter-spacing:.08em;color:#888;font-weight:600}
+.about-panel p{margin:0;font-size:.9rem;color:#ccc;white-space:pre-wrap;word-break:break-word}
 img.hero,video{width:100%;border-radius:12px;margin-top:10px}
 img.hero{width:auto;max-width:100%;max-height:220px;height:auto;margin:0 auto 12px;display:block}
 .qr{background:#fff;padding:16px;border-radius:12px;width:220px;margin:12px auto}

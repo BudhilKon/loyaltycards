@@ -12,6 +12,10 @@
     <input id="pin" type="password" inputmode="numeric" required autocomplete="current-password">
     <button type="submit">Log in</button>
   </form>
+  <aside id="aboutPanel" class="about-panel" hidden>
+    <h2>About developer</h2>
+    <p id="aboutText"></p>
+  </aside>
 </section>
 
 <section id="dashboard" hidden>
@@ -702,5 +706,11 @@ $('editRewardsForm').onsubmit = async e => {
 
 try { session = sessionStorage.getItem('staff'); } catch {}
 if (session) load();
+else api('getAbout', {}).then(r => {
+  if (r.about) {
+    $('aboutText').textContent = r.about;
+    $('aboutPanel').hidden = false;
+  }
+}).catch(() => {});
 </script>
 </body></html>

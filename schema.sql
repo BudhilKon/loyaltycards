@@ -28,6 +28,12 @@ create table customers (
 -- No public access: only the server (service key) can read or write.
 alter table shops enable row level security;
 alter table customers enable row level security;
+create table if not exists site_settings (
+  key text primary key,
+  value text not null default '',
+  updated_at timestamptz not null default now()
+);
+alter table site_settings enable row level security;
 -- Let the server (service key) use the tables. New Supabase projects may not grant this by default.
 grant usage on schema public to service_role;
-grant select, insert, update, delete on shops, customers to service_role;
+grant select, insert, update, delete on shops, customers, site_settings to service_role;
