@@ -24,6 +24,14 @@ const phoneOk = v => {
   }
   return s;
 };
+// Saved numbers look like "+91 98765 43210". Customers may type them with or without the country code.
+const samePhone = (saved, typed) => {
+  const clean = v => String(v ?? '').replace(/\D/g, '').replace(/^0+/, '');
+  const want = clean(typed);
+  const [, code, rest] = /^(\+\d+)\s+(.*)$/.exec(saved ?? '') ?? [];
+  if (/^\s*(\+|00)/.test(typed)) return clean(saved) === want || (!!code && clean(code) + clean(rest) === want);
+  return clean(saved) === want || (!!code && (clean(rest) === want || clean(code) + clean(rest) === want));
+};
 const emailOk = v => {
   const s = String(v ?? '').trim().toLowerCase();
   if (!s || s.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) {
@@ -269,28 +277,24 @@ const actions = {
     return { token };
   },
   async customerLogin(b) {
-    // `name` holds an email address or a full name.
-    const identifier = text(b.name, 100, 'email or full name');
+    // `name` holds an email address or a phone number (the field keeps its old name for open pages).
+    const identifier = text(b.name, 100, 'email or phone number');
     const pin = String(b.pin ?? '');
-    const wrong = 'Wrong email or name, or PIN.';
+    const wrong = 'Wrong email or phone number, or PIN.';
     if (!/^\d{4,6}$/.test(pin)) fail(403, wrong);
-    const lower = identifier.toLowerCase();
-    const select = 'customers?select=id,name,email,pin_hash,fails,locked_until&order=id.asc';
-    let withPin;
-    let failure = wrong;
+    const select = 'customers?select=id,email,phone,pin_hash,fails,locked_until&order=id.asc';
+    let found = [];
     if (identifier.includes('@')) {
-      withPin = (await dbAll(`${select}&email=eq.${encodeURIComponent(lower)}`)).filter(c => c.pin_hash);
-    } else {
-      const safePattern = identifier.replace(/[%_*\\]/g, '');
-      withPin = (await dbAll(`${select}&name=ilike.${encodeURIComponent(safePattern)}`))
-        .filter(c => c.name.trim().toLowerCase() === lower && c.pin_hash);
-      // Different people can share a name. Do not count PIN tries against accounts that can use an email instead.
-      if (new Set(withPin.map(c => c.email).filter(Boolean)).size > 1) {
-        withPin = withPin.filter(c => !c.email);
-        failure = 'Several customers have this name. Log in with your email address instead.';
+      found = await dbAll(`${select}&email=eq.${encodeURIComponent(identifier.toLowerCase())}`);
+    } else if (/^[+\d\s().-]+$/.test(identifier)) {
+      const digits = identifier.replace(/\D/g, '').replace(/^0+/, '');
+      if (digits.length >= 7 && digits.length <= 15) {
+        // Stored numbers can contain spaces and brackets, so search for the digits in order, then compare exactly.
+        found = (await dbAll(`${select}&phone=ilike.*${[...digits].join('*')}*`)).filter(c => samePhone(c.phone, identifier));
       }
     }
-    if (!withPin.length) fail(403, failure);
+    const withPin = found.filter(c => c.pin_hash);
+    if (!withPin.length) fail(403, wrong);
     const now = Date.now();
     const unlocked = withPin.filter(c => new Date(c.locked_until) <= now);
     if (!unlocked.length) fail(429, 'Too many tries. Wait 15 minutes.');
@@ -305,11 +309,11 @@ const actions = {
         matchedIds.push(c.id);
       }
     }
-    if (!matchedIds.length) fail(403, failure);
+    if (!matchedIds.length) fail(403, wrong);
     const cards = await loadCustomerCards(matchedIds);
     return {
       customerSession: makeCustomerSession(matchedIds),
-      name: cards[0]?.card.name ?? identifier,
+      name: cards[0]?.card.name ?? '',
       cards
     };
   },

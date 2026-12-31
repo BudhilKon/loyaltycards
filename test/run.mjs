@@ -22,7 +22,7 @@ globalThis.fetch = async (url, { method, body }) => {
   const name = u.pathname.split('/').pop();
   const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit', 'offset'].includes(k)).every(([k, v]) => {
     if (v === 'is.null') return r[k] == null;
-    if (v.startsWith('ilike.')) return String(r[k] ?? '').toLowerCase() === decodeURIComponent(v.slice(6)).toLowerCase();
+    if (v.startsWith('ilike.')) return new RegExp('^' + v.slice(6).split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$', 'i').test(r[k] ?? '');
     if (v.startsWith('in.(') && v.endsWith(')')) return v.slice(4, -1).split(',').includes(String(r[k]));
     return String(r[k]) === v.slice(3);
   });
@@ -160,8 +160,8 @@ assert.equal((await call('deleteCustomer', { adminSession, slug: 'pts-shop', cus
 assert.equal((await call('deleteCustomer', { adminSession, slug: 'stp-shop', customerId: stpCust.id })).status, 200);
 
 // 3b. Customer login across multiple shops + staff-only PIN reset
-assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '9999' })).status, 403);
-const custLogin = await call('customerLogin', { name: 'alex morgan', pin: '4821' });
+assert.equal((await call('customerLogin', { name: 'alex@example.com', pin: '9999' })).status, 403);
+const custLogin = await call('customerLogin', { name: 'alex@example.com', pin: '4821' });
 assert.equal(custLogin.status, 200);
 assert.equal(custLogin.cards.length, 2); // BOTH pts-shop and stp-shop!
 const custDash = await call('customerDashboard', { customerSession: custLogin.customerSession });
@@ -174,21 +174,21 @@ assert.equal((await call('resetCustomerPin', { session: stpSession, customerId: 
 assert.equal((await call('resetCustomerPin', { session: ptsSession, customerId: alexInPts.id, newPin: '12' })).status, 400);
 assert.equal((await call('resetCustomerPin', { session: ptsSession, customerId: alexInPts.id, newPin: '7788' })).status, 200);
 // New PIN logs into pts-shop card; old PIN still matches stp-shop card!
-assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).cards.length, 1);
-assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '4821' })).cards.length, 1);
+assert.equal((await call('customerLogin', { name: 'alex@example.com', pin: '7788' })).cards.length, 1);
+assert.equal((await call('customerLogin', { name: 'alex@example.com', pin: '4821' })).cards.length, 1);
 // Admin can also reset PIN on stp-shop
 const alexInStp = (await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers.find(c => c.name === 'Alex Morgan');
 assert.equal((await call('resetCustomerPin', { adminSession, slug: 'stp-shop', customerId: alexInStp.id, newPin: '7788' })).status, 200);
-assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).cards.length, 2);
+assert.equal((await call('customerLogin', { name: 'alex@example.com', pin: '7788' })).cards.length, 2);
 
 // Logged-in customer can change their own PIN across all matched shops
-const alexSession = (await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).customerSession;
+const alexSession = (await call('customerLogin', { name: 'alex@example.com', pin: '7788' })).customerSession;
 assert.equal((await call('customerChangePin', { customerSession: ptsSession, currentPin: '7788', newPin: '9090' })).status, 401);
 assert.equal((await call('customerChangePin', { customerSession: alexSession, currentPin: '0000', newPin: '9090' })).status, 403);
 assert.equal((await call('customerChangePin', { customerSession: alexSession, currentPin: '7788', newPin: '12' })).status, 400);
 assert.equal((await call('customerChangePin', { customerSession: alexSession, currentPin: '7788', newPin: '9090' })).updated, 2);
-assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '7788' })).status, 403);
-assert.equal((await call('customerLogin', { name: 'Alex Morgan', pin: '9090' })).cards.length, 2);
+assert.equal((await call('customerLogin', { name: 'alex@example.com', pin: '7788' })).status, 403);
+assert.equal((await call('customerLogin', { name: 'alex@example.com', pin: '9090' })).cards.length, 2);
 
 // 4. Staff updateRewards once-per-month (30-day) limit + admin bypass
 const badUpd = await call('updateRewards', { session: 'bad', reward: 'X', goal: 5 });
@@ -264,22 +264,14 @@ for (let i = 0; i < 2500; i++) add({ name: `Bulk ${i}`, points: 1 });
 assert.equal((await call('adminShops', { adminSession })).shops[0].customerCount, before + 2500);
 assert.equal((await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers.length, before + 2500);
 
-// 9. Customers who share a name
+// 9. Customer login by email or phone number
 const { hashPin } = await import('../lib/auth.js');
-const people = [];
-for (let i = 0; i < 130; i++) people.push(add({ name: 'John Smith', email: `john${i}@example.com`, pin_hash: hashPin('1111') }));
-const last = people.at(-1);
-const byEmail = await call('customerLogin', { name: ' John129@Example.com ', pin: '1111' });
-assert.equal(byEmail.cards.length, 1);
-for (let i = 0; i < 8; i++) assert.match((await call('customerLogin', { name: 'John Smith', pin: '0000' })).error, /email address/);
-assert.ok(people.every(p => p.fails === 0 && p.locked_until === epoch)); // nobody else gets locked
-for (let i = 0; i < 5; i++) assert.equal((await call('customerLogin', { name: last.email, pin: '0000' })).status, 403);
-assert.equal((await call('customerLogin', { name: last.email, pin: '1111' })).status, 429);
-assert.equal((await call('customerLogin', { name: people[0].email, pin: '1111' })).status, 200);
-// An old account without an email still logs in by name, and PIN guesses are still limited
-const old = add({ name: 'John Smith', pin_hash: hashPin('2222') });
-assert.equal((await call('customerLogin', { name: 'john smith', pin: '2222' })).cards.length, 1);
-for (let i = 0; i < 5; i++) await call('customerLogin', { name: 'John Smith', pin: '0000' });
-assert.equal((await call('customerLogin', { name: 'John Smith', pin: '2222' })).status, 429);
-assert.ok(old.locked_until > epoch);
+const pat = add({ name: 'Pat Lee', email: 'pat@example.com', phone: '+91 98765-43210', pin_hash: hashPin('1111') });
+for (const id of [' Pat@Example.com ', '9876543210', '09876 543210', '+91 9876543210', '+919876543210', '919876543210', '0091 98765 43210'])
+  assert.equal((await call('customerLogin', { name: id, pin: '1111' })).cards?.length, 1, id);
+for (const id of ['Pat Lee', '876543210', '+44 9876543210', '43210'])
+  assert.equal((await call('customerLogin', { name: id, pin: '1111' })).status, 403, id);
+for (let i = 0; i < 5; i++) assert.equal((await call('customerLogin', { name: '9876543210', pin: '0000' })).status, 403);
+assert.equal((await call('customerLogin', { name: 'pat@example.com', pin: '1111' })).status, 429);
+assert.ok(pat.locked_until > epoch);
 console.log('All checks passed');

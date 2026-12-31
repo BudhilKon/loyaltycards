@@ -23,10 +23,10 @@
 <section id="customerLoginSection" hidden>
   <button type="button" id="backHomeFromCustLogin" class="btn-link">← All shops</button>
   <h1 style="margin-top:8px">Customer login</h1>
-  <p class="muted">Enter your email (or full name) and security PIN to see all shops you’re registered with.</p>
+  <p class="muted">Enter your email or phone number and security PIN to see all shops you’re registered with.</p>
   <form id="custLoginForm">
-    <label for="custLoginName">Email or full name</label>
-    <input id="custLoginName" required maxlength="100" autocomplete="username" autocapitalize="none" placeholder="you@example.com">
+    <label for="custLoginName">Email or phone number</label>
+    <input id="custLoginName" required maxlength="100" autocomplete="username" autocapitalize="none" placeholder="Email or phone number">
     <label for="custLoginPin">Security PIN (4–6 digits)</label>
     <input id="custLoginPin" type="password" inputmode="numeric" pattern="\d{4,6}" minlength="4" maxlength="6" required autocomplete="current-password" placeholder="4–6 digit PIN">
     <div style="display:flex;justify-content:flex-end;margin-top:6px">
