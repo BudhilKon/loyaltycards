@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db } from '../lib/db.js';
+import { db, dbAll } from '../lib/db.js';
 import { same, hashPin, checkPin, makeSession, readSession, makeAdminSession, readAdminSession, makeCustomerSession, readCustomerSession } from '../lib/auth.js';
 import { logoPublicUrl, uploadLogo, deleteLogo } from '../lib/storage.js';
 
@@ -170,8 +170,8 @@ const actions = {
   },
   async adminShops(b) {
     requireAdmin(b);
-    const shops = await db('GET', 'shops?select=id,slug,name,reward,goal,program_type,rewards,rewards_updated_at,logo_path,color,created_at&order=created_at.desc&limit=1000');
-    const customers = await db('GET', 'customers?select=shop_id,points,redeemed&limit=10000');
+    const shops = await dbAll('shops?select=id,slug,name,reward,goal,program_type,rewards,rewards_updated_at,logo_path,color,created_at&order=created_at.desc,id.asc');
+    const customers = await dbAll('customers?select=shop_id,points,redeemed&order=id.asc');
     const stats = new Map();
     for (const c of customers) {
       const cur = stats.get(c.shop_id) ?? { customerCount: 0, totalPoints: 0, totalRedeemed: 0 };
@@ -191,7 +191,7 @@ const actions = {
   async adminCustomers(b) {
     requireAdmin(b);
     const shop = await one(`shops?slug=eq.${slugOk(b.slug)}`) ?? fail(404, 'Shop not found.');
-    const rows = await db('GET', `customers?shop_id=eq.${shop.id}&select=id,name,email,phone,pin_hash,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
+    const rows = await dbAll(`customers?shop_id=eq.${shop.id}&select=id,name,email,phone,pin_hash,points,redeemed,last_points_at,created_at&order=created_at.desc,id.asc`);
     return { shop: publicShop(shop), customers: rows.map(formatCustomer) };
   },
   async deleteCustomer(b) {
@@ -238,7 +238,7 @@ const actions = {
     }
   },
   async listShops() {
-    const shops = await db('GET', 'shops?select=slug,name,reward,goal,program_type,rewards,logo_path,color&order=name.asc&limit=1000');
+    const shops = await dbAll('shops?select=slug,name,reward,goal,program_type,rewards,logo_path,color&order=name.asc,slug.asc');
     return {
       shops: shops.map(s => ({
         slug: s.slug,
@@ -269,14 +269,28 @@ const actions = {
     return { token };
   },
   async customerLogin(b) {
-    const rawName = text(b.name, 60, 'full name');
+    // `name` holds an email address or a full name.
+    const identifier = text(b.name, 100, 'email or full name');
     const pin = String(b.pin ?? '');
-    if (!/^\d{4,6}$/.test(pin)) fail(403, 'Wrong full name or PIN.');
-    const nameLower = rawName.toLowerCase();
-    const safePattern = rawName.replace(/[%_*\\]/g, '');
-    const candidates = await db('GET', `customers?select=id,name,pin_hash,fails,locked_until&name=ilike.${encodeURIComponent(safePattern)}&limit=100`);
-    const withPin = candidates.filter(c => c.name.trim().toLowerCase() === nameLower && c.pin_hash);
-    if (!withPin.length) fail(403, 'Wrong full name or PIN.');
+    const wrong = 'Wrong email or name, or PIN.';
+    if (!/^\d{4,6}$/.test(pin)) fail(403, wrong);
+    const lower = identifier.toLowerCase();
+    const select = 'customers?select=id,name,email,pin_hash,fails,locked_until&order=id.asc';
+    let withPin;
+    let failure = wrong;
+    if (identifier.includes('@')) {
+      withPin = (await dbAll(`${select}&email=eq.${encodeURIComponent(lower)}`)).filter(c => c.pin_hash);
+    } else {
+      const safePattern = identifier.replace(/[%_*\\]/g, '');
+      withPin = (await dbAll(`${select}&name=ilike.${encodeURIComponent(safePattern)}`))
+        .filter(c => c.name.trim().toLowerCase() === lower && c.pin_hash);
+      // Different people can share a name. Do not count PIN tries against accounts that can use an email instead.
+      if (new Set(withPin.map(c => c.email).filter(Boolean)).size > 1) {
+        withPin = withPin.filter(c => !c.email);
+        failure = 'Several customers have this name. Log in with your email address instead.';
+      }
+    }
+    if (!withPin.length) fail(403, failure);
     const now = Date.now();
     const unlocked = withPin.filter(c => new Date(c.locked_until) <= now);
     if (!unlocked.length) fail(429, 'Too many tries. Wait 15 minutes.');
@@ -291,11 +305,11 @@ const actions = {
         matchedIds.push(c.id);
       }
     }
-    if (!matchedIds.length) fail(403, 'Wrong full name or PIN.');
+    if (!matchedIds.length) fail(403, failure);
     const cards = await loadCustomerCards(matchedIds);
     return {
       customerSession: makeCustomerSession(matchedIds),
-      name: cards[0]?.card.name ?? rawName,
+      name: cards[0]?.card.name ?? identifier,
       cards
     };
   },
@@ -364,7 +378,7 @@ const actions = {
   async customers(b) {
     const shopId = readSession(b.session) ?? fail(401, 'Please log in again.');
     const shop = await one(`shops?id=eq.${shopId}`) ?? fail(401, 'Please log in again.');
-    const rows = await db('GET', `customers?shop_id=eq.${shopId}&select=id,name,email,phone,pin_hash,points,redeemed,last_points_at,created_at&order=created_at.desc&limit=1000`);
+    const rows = await dbAll(`customers?shop_id=eq.${shopId}&select=id,name,email,phone,pin_hash,points,redeemed,last_points_at,created_at&order=created_at.desc,id.asc`);
     return { shop: publicShop(shop), customers: rows.map(formatCustomer) };
   },
   async lookup(b) {

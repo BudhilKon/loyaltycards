@@ -20,7 +20,7 @@ globalThis.fetch = async (url, { method, body }) => {
     }
   }
   const name = u.pathname.split('/').pop();
-  const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit'].includes(k)).every(([k, v]) => {
+  const match = r => [...u.searchParams].filter(([k]) => !['select', 'order', 'limit', 'offset'].includes(k)).every(([k, v]) => {
     if (v === 'is.null') return r[k] == null;
     if (v.startsWith('ilike.')) return String(r[k] ?? '').toLowerCase() === decodeURIComponent(v.slice(6)).toLowerCase();
     if (v.startsWith('in.(') && v.endsWith(')')) return v.slice(4, -1).split(',').includes(String(r[k]));
@@ -35,6 +35,10 @@ globalThis.fetch = async (url, { method, body }) => {
     const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...defaults[name], ...parsed };
     tables[name].push(row);
     rows = [row];
+  }
+  if (method === 'GET') { // like the real database: never more than 1,000 rows per request
+    const offset = Number(u.searchParams.get('offset') ?? 0);
+    rows = rows.slice(offset, offset + Math.min(1000, Number(u.searchParams.get('limit') ?? 1000)));
   }
   if (method === 'PATCH') rows.forEach(r => Object.assign(r, JSON.parse(body)));
   if (method === 'DELETE') {
@@ -252,4 +256,30 @@ assert.equal((await call('updateAbout', { adminSession, about: 'Built by Budhil'
 assert.equal((await call('getAbout', {})).about, 'Built by Budhil');
 assert.equal((await call('updateAbout', { adminSession, about: '  ' })).about, '');
 assert.equal((await call('getAbout', {})).about, '');
+// 8. More than 1,000 customers: totals and lists stay complete
+const shopId = tables.shops[0].id;
+const before = (await call('adminShops', { adminSession })).shops[0].customerCount;
+const add = extra => { const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...defaults.customers, shop_id: shopId, token: crypto.randomBytes(24).toString('base64url'), ...extra }; tables.customers.push(row); return row; };
+for (let i = 0; i < 2500; i++) add({ name: `Bulk ${i}`, points: 1 });
+assert.equal((await call('adminShops', { adminSession })).shops[0].customerCount, before + 2500);
+assert.equal((await call('adminCustomers', { adminSession, slug: 'stp-shop' })).customers.length, before + 2500);
+
+// 9. Customers who share a name
+const { hashPin } = await import('../lib/auth.js');
+const people = [];
+for (let i = 0; i < 130; i++) people.push(add({ name: 'John Smith', email: `john${i}@example.com`, pin_hash: hashPin('1111') }));
+const last = people.at(-1);
+const byEmail = await call('customerLogin', { name: ' John129@Example.com ', pin: '1111' });
+assert.equal(byEmail.cards.length, 1);
+for (let i = 0; i < 8; i++) assert.match((await call('customerLogin', { name: 'John Smith', pin: '0000' })).error, /email address/);
+assert.ok(people.every(p => p.fails === 0 && p.locked_until === epoch)); // nobody else gets locked
+for (let i = 0; i < 5; i++) assert.equal((await call('customerLogin', { name: last.email, pin: '0000' })).status, 403);
+assert.equal((await call('customerLogin', { name: last.email, pin: '1111' })).status, 429);
+assert.equal((await call('customerLogin', { name: people[0].email, pin: '1111' })).status, 200);
+// An old account without an email still logs in by name, and PIN guesses are still limited
+const old = add({ name: 'John Smith', pin_hash: hashPin('2222') });
+assert.equal((await call('customerLogin', { name: 'john smith', pin: '2222' })).cards.length, 1);
+for (let i = 0; i < 5; i++) await call('customerLogin', { name: 'John Smith', pin: '0000' });
+assert.equal((await call('customerLogin', { name: 'John Smith', pin: '2222' })).status, 429);
+assert.ok(old.locked_until > epoch);
 console.log('All checks passed');
